@@ -30,6 +30,9 @@ services:
       retries: 3
       start_period: 10s
     restart: unless-stopped
+    # 容器重建可能正处于「停止/改名」之间，默认 10s 宽限会被 SIGKILL；
+    # 留出时间让进程完成回滚或等启动对账兜底。
+    stop_grace_period: 120s
 
 volumes:
   dockmon-data:

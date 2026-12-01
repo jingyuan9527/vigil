@@ -30,7 +30,8 @@ _应用名 Vigil · Docker 镜像监控_
 
 - 🔍 **两种检测模式自动分配**：浮动标签（`latest` 等）追踪摘要变化；版本号标签（如 `8.4.5`）额外监视仓库的新版本 tag（如锁定 `8.4.5` 而仓库已有 `26`）
 - 🔔 **两级通知**：「有新版本」（当前 tag 内容变更）与「可选更新」（出现更高的独立版本 tag），支持**多推送渠道**并行（钉钉 / 企业微信 / 飞书 / Telegram / 通用 Webhook）
-- 🖥️ **开箱即用的 Web UI**：单容器、单端口（54321）部署，仪表盘 / 镜像列表 / 版本对比 / 通知中心 / 在线设置
+- 🤖 **容器自动更新（可选）**：按精确容器名勾选目标，每个容器可选「仅通知」或「自动更新」；复用扫描计划，自动拉取、重建、健康检查与失败回滚
+- 🖥️ **开箱即用的 Web UI**：单容器、单端口（54321）部署，仪表盘 / 镜像列表 / 容器更新 / 版本对比 / 通知中心 / 在线设置
 - 🔐 **账号认证**：JWT httpOnly Cookie + 登录限流；SQLite 持久化，数据不出本机
 - 🧱 **多架构镜像**：GitHub Actions 自动构建 `linux/amd64` 与 `linux/arm64`，x86 服务器与树莓派均可直接拉取
 
@@ -75,6 +76,7 @@ docker compose -f docker-compose.ghcr.yml up -d
 
 - 首次使用会引导**初始化管理员账号**；也可用 `ADMIN_USER` / `ADMIN_PASSWORD` 环境变量免交互创建。
 - 挂载 `docker.sock` 后会自动监控本机所有带 tag 的镜像；未挂载（或无 Docker 守护进程）时也可通过 `WATCH` 变量或页面「添加监控」监视任意注册表镜像。
+- 需要容器自动更新时，`docker.sock` 必须可写（默认挂载即可）。Vigil 只会重建你在「容器更新」页勾选并设为 `auto` 的容器，且会跳过自身容器。
 - 内置演示监控列表（nginx / redis / postgres 等）**默认关闭**，部署后即是纯净环境；需要演示数据可在设置页开启，或用 `DISABLE_DEFAULT_WATCH=0` 启用。
 
 ### 方式二：源码构建
@@ -111,6 +113,7 @@ cd frontend && npm install && npm run dev
 │     ├─ /api/*    REST 接口      │                           │
 │     ├─ /*        前端 SPA        │                           │
 │     ├─ scanner   采集+检测+通知   │                           │
+│     ├─ updater   容器重建+回滚    │                           │
 │     ├─ registry  注册表摘要比对   │                           │
 │     └─ store     SQLite 持久化   │                           │
 └───────────────┬────────────────┘                           │
@@ -124,6 +127,8 @@ cd frontend && npm install && npm run dev
 1. **采集**：通过 Docker Engine API 读取本机全部带 tag 镜像及其摘要，合并 `WATCH` / 手动添加的纯远端监控项。
 2. **检测**：向注册表（Docker Hub / GHCR / 私有 registry）查询当前 tag 的 manifest 摘要与本地比对；Pin-Watch 模式额外巡检仓库完整 tag 列表。
 3. **通知**：当前 tag 摘要变化 → 「有新版本」；仓库出现更高的新版本 tag → 「可选更新」；站内通知 + 所有启用渠道推送（钉钉 / 企微 / 飞书 / Telegram / 通用 Webhook），并记录版本时间线。
+
+若配置了 `auto` 模式的容器目标，**定时/手动扫描周期会先执行容器更新，再执行镜像检测**：更新成功后镜像已是新摘要，避免先报「有新版本」又立刻重建造成重复提醒；更新失败则旧镜像仍在，随后的镜像扫描仍会报告可更新。进程启动首扫与 `force=1` 强制扫描不执行自动更新（前者避免重启即重建，后者保持「重新广播」语义）。
 
 ---
 
@@ -158,13 +163,33 @@ cd frontend && npm install && npm run dev
 
 ---
 
+## 容器自动更新（可选）
+
+Vigil 在镜像监控之上提供容器级更新能力，语义参考 [Watchtower](https://github.com/nicholas-fedor/watchtower)，但默认更保守：
+
+- **目标选择**：在「容器更新」页从 Docker 实时容器列表勾选，按**精确容器名**匹配；不支持正则、标签或 scope。
+- **双模式**：每个目标默认「仅通知」（沿用镜像监控通知）；显式切换「自动更新」后才会重建容器。
+- **调度复用**：「设置 → 扫描」里的间隔/每天定时同时驱动镜像检测与容器更新，没有独立定时器；启动首扫和强制扫描不更新。
+- **串行执行**：一次只更新一个容器；单个容器失败只记录历史并继续，不阻断后续容器与镜像扫描。
+- **更新流程**：比对本地 `RepoDigests` 与远端 manifest → 拉取镜像 → 停止旧容器 → 改名备份 → 用原配置创建新容器 → 启动 → 健康检查 → 删除备份 → 可选清理旧镜像。
+- **失败回滚**：创建、启动或健康检查失败时删除新容器、把旧容器改回原名并重新启动；回滚失败会推送「未完成，请人工检查」告警，并在记录里带上备份容器名。
+- **启动对账**：若进程在「停止/改名」后退出，下次启动会扫描 `<原名>-vigil-old-<时间戳>` 备份容器。仅当该容器在更新记录里仍有未完成的 `running` 行时才介入（删除占名的失败新容器、把备份改回原名并启动、把记录收尾为 `rolled-back`）；没有中断记录时只记录告警、保留备份等人工处理，避免重启时误删用户后来手动停止的容器并回滚一次正常更新。
+- **拉取校验**：拉取后的本地摘要必须与 registry 判定时的摘要一致，否则按 `verify` 失败处理，不重建容器（防止镜像代理滞后/供应链替换）。
+- **安全跳过**：Vigil 自身容器、非运行容器、`AutoRemove=true`、静态 IP、`container:` 网络/进程/IPC 命名空间、digest-pinned 镜像、名称超过 90 字符（无法安全生成备份名）的容器不会被自动重建。自身容器 ID 只从 cgroup 或容器 hostname（12/64 位十六进制）识别，不再猜测 `mountinfo`（overlay2 层 ID 与容器 ID 无关）；识别不到时自动更新整体 fail-closed 禁用，避免误停自己。
+- **网络与卷**：重建时保留用户显式固定的 MAC（依赖 DHCP 静态租约的网络不会漂移）、自定义 hostname、网络别名与命名/匿名卷；容器 IP 可能变化。
+- **通知与记录**：成功、失败、回滚都写入「更新记录」；检查/拉取阶段失败只留痕，不推送高优先级告警，避免 registry 故障时刷屏。旧镜像清理是全局开关，默认关闭，仍被其它 tag 引用时不会删除。
+
+> 第一版仅支持公开/匿名可拉取的镜像；私有仓库拉取依赖 Docker 守护进程侧已有凭据（`REGISTRY_MIRROR` 只影响 Vigil 的摘要检测，不会改变 `docker pull` 的目标）。Docker socket 具备宿主机 root 等价权限，请只在可信环境开启写能力。
+
+---
+
 ## 核心页面
 
 - **仪表盘**：监控总览（已是最新 / 有更新 / 未读）与状态分布、最近更新动态、扫描信息一览。
 - **镜像列表**：有更新的排在前；「监控概览」统计卡即状态筛选入口（点击切换、再点取消，零计数自动隐藏），支持搜索与分页；每张卡片可切换检测模式、忽略/恢复、移除，或进入版本对比。
-- **版本对比**：本地 vs 远端摘要（存在差异时高亮）、可用标签（按版本号新→旧排序，超长默认折叠）与版本时间线。
+- **容器更新**：按名称搜索 Docker 容器，勾选监控目标并选择「仅通知 / 自动更新」；展示当前扫描计划、最近 50 条更新记录与手动「立即更新」（二次确认）。
 - **更新通知**：按「有新版本 / 可选更新」分组独立展示，支持未读过滤、单条/全部已读、清空已读与「全部重新扫描」（二次确认后会重新广播通知，含全部渠道）。
-- **设置**：在线调整扫描间隔、演示列表、http 注册表、注册表镜像与**通知渠道**（多类型增删改、启用/停用、单渠道连通性测试），保存后即时生效并持久化（重启保留）。
+- **设置**：在线调整扫描间隔、演示列表、容器更新后的旧镜像清理、http 注册表、注册表镜像与**通知渠道**（多类型增删改、启用/停用、单渠道连通性测试），保存后即时生效并持久化（重启保留）。
 
 | 设置（通知渠道等运行时参数） | 登录（首次访问初始化管理员） |
 |---|---|
@@ -217,6 +242,10 @@ cd frontend && npm install && npm run dev
 | POST | `/api/notifications/:id/read` | 标记单条已读 |
 | POST | `/api/notifications/read-all` | 全部已读 |
 | POST | `/api/notifications/clear-read` | 清空全部已读通知（未读不受影响） |
+| GET | `/api/containers` | Docker 容器 + 已保存目标 + 最近更新记录；Docker 不可达时 `docker_available=false` |
+| PUT | `/api/containers/targets` | 整体替换容器目标 `{ "targets": [{ "name": "nginx", "mode": "notify" \| "auto" }] }` |
+| POST | `/api/containers/:name/update` | 手动更新单个容器（异步；扫描/更新进行中返回 409） |
+| GET | `/api/container-updates?limit=50` | 容器更新记录（1–200 条） |
 | GET / PUT | `/api/settings` | 读取 / 更新运行时设置（持久化并即时生效） |
 | GET | `/api/channels` | 通知渠道列表（含插件式渠道类型） |
 | POST | `/api/channels` | 新增通知渠道 `{ "kind", "name", "enabled", "config": {...} }`（kind：`dingtalk` / `wecom` / `feishu` / `telegram` / `webhook`） |
@@ -230,7 +259,7 @@ cd frontend && npm install && npm run dev
 
 > **认证与安全**：JWT 通过 `httpOnly` cookie（`SameSite=Lax`）下发，前端 JS 不接触令牌，降低 XSS 窃取风险；跨站请求不携带 cookie，天然抵御 CSRF。登录/初始化接口按 IP 限流：连续 5 次失败锁定 15 分钟。
 >
-> **扫描并发**：同一时刻只允许一次扫描执行（定时、手动、添加镜像并发触发时后到者跳过），重复触发 `/api/scan` 返回 `"result": "scan already running"`。
+> **扫描并发**：同一时刻只允许一次扫描周期执行（定时、手动、添加镜像并发触发时后到者跳过），重复触发 `/api/scan` 返回 `"result": "scan already running"`；`/api/scans` 返回 `cycle_running` 与 `auto_update_running` 供前端轮询整个「更新 + 扫描」周期。
 
 ---
 
@@ -305,11 +334,13 @@ image: ghcr.io/jingyuan9527/vigil:1
 │       ├── registry/       # 注册表客户端（manifest 摘要 + 鉴权）
 │       ├── store/          # SQLite 存储与 CRUD
 │       ├── scanner/        # 扫描编排（采集→检测→通知）
+│       ├── updater/        # 容器更新编排（拉取→重建→健康检查→回滚）
+│       ├── cycle/          # 扫描周期编排（先容器更新，后镜像扫描）
 │       ├── notification/   # 多渠道推送
 │       ├── mcp/            # 本地 MCP stdio 服务器（AI 助手接入，只读 + 标记）
 │       ├── auth/           # 认证与限流
 │       └── api/            # REST 路由 + 静态资源服务
 └── frontend/               # React + Tailwind 前端
-    └── src/pages/          # Dashboard / Images / Compare / Notifications / Settings
+    └── src/pages/          # Dashboard / Images / Containers / Compare / Notifications / Settings
 ```
 

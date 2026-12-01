@@ -18,6 +18,9 @@ services:
       # - JWT_SECRET=your-secret-key
       # - DINGTALK_WEBHOOK=https://oapi.dingtalk.com/robot/send?access_token=xxx
     restart: unless-stopped
+    # 容器重建可能正处于「停止/改名」之间，默认 10s 宽限会被 SIGKILL；
+    # 留出时间让进程完成回滚或等启动对账兜底。
+    stop_grace_period: 120s
 
 volumes:
   dockmon-data:
