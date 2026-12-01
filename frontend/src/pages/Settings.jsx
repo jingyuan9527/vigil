@@ -116,6 +116,7 @@ const INPUT_ERR_CLS = 'border-rose-400 focus:border-rose-500 focus:ring-rose-500
 // 分组标识：卡片归属哪一段「改了什么」，保存前一眼可见
 const SCAN_KEYS = ['scan_mode', 'scan_daily_time', 'scan_interval']
 const DEMO_KEYS = ['disable_default_watch']
+const CLEANUP_KEYS = ['auto_update_cleanup']
 const REGISTRY_INSECURE_KEYS = ['registry_insecure']
 const REGISTRY_MIRROR_KEYS = ['registry_mirror']
 
@@ -365,6 +366,31 @@ export default function Settings() {
                   checked={form.disable_default_watch}
                   onChange={(v) => update({ disable_default_watch: v })}
                   label="切换演示监控列表"
+                />
+              </div>
+            </BentoCard>
+          </div>
+        </section>
+
+        {/* ── 容器自动更新 ── */}
+        <section className="space-y-3">
+          <SectionHead title="容器自动更新" desc="目标容器在「容器更新」页勾选；检测与重建复用上方扫描计划。" />
+          <div className="bento-grid">
+            <BentoCard span="wide" className={changed(CLEANUP_KEYS) ? 'ring-2 ring-amber-500/30' : ''}>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2.5">
+                    <span className="font-medium text-zinc-900 dark:text-zinc-100">清理旧镜像</span>
+                    {changed(CLEANUP_KEYS) && <DirtyPill />}
+                  </div>
+                  <div className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+                    容器重建成功后删除被替换的旧镜像；仍被其它 tag 引用的镜像会保留。
+                  </div>
+                </div>
+                <Switch
+                  checked={form.auto_update_cleanup}
+                  onChange={(v) => update({ auto_update_cleanup: v })}
+                  label="切换旧镜像清理"
                 />
               </div>
             </BentoCard>

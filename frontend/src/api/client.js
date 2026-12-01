@@ -13,7 +13,18 @@ async function handle(res) {
     window.location.reload()
     throw new Error('未授权')
   }
-  if (!res.ok) throw new Error('请求失败: ' + res.status)
+  if (!res.ok) {
+    // 后端在错误体里给出可读原因（Docker 不可达 / 自身容器未识别 / 更新进行中等），
+    // 直接透出给页面，避免所有失败都退化成「请求失败: 4xx」。
+    let message = '请求失败: ' + res.status
+    try {
+      const data = await res.json()
+      if (data && typeof data.error === 'string' && data.error) message = data.error
+    } catch (e) {
+      console.error('read error body failed', e)
+    }
+    throw new Error(message)
+  }
   return res.json()
 }
 
@@ -62,6 +73,10 @@ export const api = {
   scanNow: (force) => postJSON('/scan' + (force ? '?force=1' : '')),
   settings: () => getJSON('/settings'),
   saveSettings: (s) => putJSON('/settings', s),
+  containers: () => getJSON('/containers'),
+  saveContainerTargets: (targets) => putJSON('/containers/targets', { targets }),
+  updateContainer: (name) => postJSON('/containers/' + encodeURIComponent(name) + '/update'),
+  containerUpdates: (limit = 50) => getJSON('/container-updates?limit=' + limit),
   channels: () => getJSON('/channels'),
   createChannel: (ch) => postJSON('/channels', ch),
   updateChannel: (id, ch) => putJSON('/channels/' + id, ch),

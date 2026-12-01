@@ -3,11 +3,13 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { api, fmtTime, SCAN_DONE_EVENT } from '../api/client'
 import { useTheme } from '../context/ThemeContext'
 import { useAuth } from '../context/AuthContext'
+import { useToast } from './Toast'
 import Logo from './Logo'
 
 const nav = [
   { to: '/', label: '仪表盘', icon: GridIcon, end: true },
   { to: '/images', label: '镜像', icon: BoxIcon },
+  { to: '/containers', label: '容器', icon: ContainerIcon },
   { to: '/compare', label: '对比', icon: GitIcon },
   { to: '/notifications', label: '通知', icon: BellIcon },
   { to: '/settings', label: '设置', icon: GearIcon },
@@ -16,6 +18,7 @@ const nav = [
 export default function Layout() {
   const { theme, toggle } = useTheme()
   const { logout } = useAuth()
+  const toast = useToast()
   const navigate = useNavigate()
   const [unread, setUnread] = useState(0)
   const [scanning, setScanning] = useState(false)
@@ -41,30 +44,38 @@ export default function Layout() {
     try {
       await api.scanNow()
       refresh() // 立刻把顶栏置为 running
-    } finally {
-      // 轮询扫描状态直到结束：扫描耗时随镜像数变化，固定延时刷新会停在过期的 running 状态
-      const deadline = Date.now() + 180_000
-      const timer = setInterval(async () => {
-        if (Date.now() > deadline) {
-          clearInterval(timer)
-          setScanning(false)
-          window.dispatchEvent(new Event(SCAN_DONE_EVENT))
-          return
-        }
-        try {
-          const s = await api.scans()
-          const cur = s.scans && s.scans[0]
-          if (!cur || cur.status === 'running') return
-          clearInterval(timer)
-          setScanning(false)
-          refresh()
-          // 广播扫描完成：镜像列表 / 版本对比页据此自动刷新数据
-          window.dispatchEvent(new Event(SCAN_DONE_EVENT))
-        } catch {
-          /* 单次轮询失败忽略，下一轮重试 */
-        }
-      }, 3000)
+    } catch (e) {
+      // 容器更新持锁时后端返回 409：直接告知原因，不再假装扫描已开始。
+      console.error('start scan failed', e)
+      toast('error', e.message || '扫描启动失败')
+      setScanning(false)
+      return
     }
+    // 轮询扫描状态直到结束：扫描耗时随镜像数变化，固定延时刷新会停在过期的 running 状态
+    // 容器自动更新可能拉取大镜像并等待健康检查，固定 3 分钟会提前结束轮询。
+    const deadline = Date.now() + 30 * 60_000
+    const timer = setInterval(async () => {
+      if (Date.now() > deadline) {
+        clearInterval(timer)
+        setScanning(false)
+        window.dispatchEvent(new Event(SCAN_DONE_EVENT))
+        return
+      }
+      try {
+        const s = await api.scans()
+        const cur = s.scans && s.scans[0]
+        // cycle_running 覆盖「先更新、后扫描」的整个周期；旧后端无该字段时回退到 scan 状态。
+        const running = s.cycle_running !== undefined ? s.cycle_running : !!cur && cur.status === 'running'
+        if (running) return
+        clearInterval(timer)
+        setScanning(false)
+        refresh()
+        // 广播扫描完成：镜像列表 / 版本对比页据此自动刷新数据
+        window.dispatchEvent(new Event(SCAN_DONE_EVENT))
+      } catch {
+        /* 单次轮询失败忽略，下一轮重试 */
+      }
+    }, 3000)
   }
 
   return (
@@ -94,7 +105,7 @@ export default function Layout() {
               }
             >
               <n.icon />
-              <span className="whitespace-nowrap">{n.label === '镜像' ? '镜像列表' : n.label === '对比' ? '版本对比' : n.label === '通知' ? '更新通知' : n.label}</span>
+              <span className="whitespace-nowrap">{n.label === '镜像' ? '镜像列表' : n.label === '容器' ? '容器更新' : n.label === '对比' ? '版本对比' : n.label === '通知' ? '更新通知' : n.label}</span>
               {n.to === '/notifications' && unread > 0 && (
                 <span className="ml-auto rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                   {unread}
@@ -193,7 +204,7 @@ export default function Layout() {
         </div>
       </main>
 
-      {/* 移动端底部 5 项 Tab 栏（仅 <lg） */}
+      {/* 移动端底部 6 项 Tab 栏（仅 <lg） */}
       <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-zinc-100 bg-white pb-[env(safe-area-inset-bottom)] dark:border-zinc-800 dark:bg-zinc-900 lg:hidden">
         {nav.map((n) => (
           <NavLink
@@ -237,6 +248,14 @@ function BoxIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M21 8 12 3 3 8v8l9 5 9-5V8Z" /><path d="m3 8 9 5 9-5" /><path d="M12 13v8" />
+    </svg>
+  )
+}
+function ContainerIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="4" width="18" height="6" rx="1.5" /><rect x="3" y="14" width="18" height="6" rx="1.5" />
+      <path d="M7 7h.01M7 17h.01M11 7h6M11 17h6" />
     </svg>
   )
 }
