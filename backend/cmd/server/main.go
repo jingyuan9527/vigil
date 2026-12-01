@@ -90,8 +90,8 @@ func main() {
 
 	// 运行时可变配置：以环境变量为初值，并以数据库中持久化的设置覆盖（页面可改）。
 	live := config.NewLiveSettings(int(cfg.ScanInterval.Seconds()), cfg.RegistryInsecure, cfg.RegistryMirror, cfg.DisableDefault)
-	if m, err := st.LoadSettingsMap(); err == nil && len(m) > 0 {
-		live.Apply(config.SettingsFromMap(m))
+	if m, err := st.LoadSettingsMap(); err == nil {
+		live.ApplyMap(m)
 	}
 
 	// 启动自愈：若生效设置是「关闭演示监控列表」，清理旧版本遗留的演示镜像行

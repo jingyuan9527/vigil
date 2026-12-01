@@ -118,6 +118,43 @@ func (l *LiveSettings) Apply(s Settings) {
 	close(old)
 }
 
+// ApplyMap 用持久化的 key/value 覆盖已存在的键；缺失的键保留环境变量初值。
+// 旧库可能只含 jwt_secret 等无关键，整体 Apply(SettingsFromMap(m)) 会把
+// scan_interval / registry_insecure 等清零，导致环境变量初值静默失效。
+func (l *LiveSettings) ApplyMap(m map[string]string) {
+	if len(m) == 0 {
+		return
+	}
+	l.mu.Lock()
+	if v, ok := m["scan_interval"]; ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			l.ScanInterval = n
+		}
+	}
+	if v, ok := m["scan_mode"]; ok && v != "" {
+		l.ScanMode = v
+	}
+	if v, ok := m["scan_daily_time"]; ok {
+		l.ScanDailyTime = v
+	}
+	if v, ok := m["registry_insecure"]; ok {
+		l.RegistryInsecure = v == "true" || v == "1"
+	}
+	if v, ok := m["registry_mirror"]; ok {
+		l.RegistryMirror = v
+	}
+	if v, ok := m["disable_default_watch"]; ok {
+		l.DisableDefaultWatch = v == "true" || v == "1"
+	}
+	if v, ok := m["auto_update_cleanup"]; ok {
+		l.AutoUpdateCleanup = v == "true" || v == "1"
+	}
+	old := l.broadcast
+	l.broadcast = make(chan struct{})
+	l.mu.Unlock()
+	close(old)
+}
+
 // Changed 返回一个在设置变更时关闭的通道，供监听方重新计时/重载。
 func (l *LiveSettings) Changed() <-chan struct{} {
 	l.mu.RLock()

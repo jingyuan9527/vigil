@@ -72,6 +72,22 @@ func TestSettingsMapRoundTrip(t *testing.T) {
 	}
 }
 
+// 旧库仅含无关键时，ApplyMap 不得用零值覆盖环境变量初值。
+func TestApplyMapPreservesEnvDefaults(t *testing.T) {
+	live := NewLiveSettings(3600, true, "mirror.example.com", true)
+	live.ApplyMap(map[string]string{"jwt_secret": "only-unrelated-key"})
+	got := live.Snapshot()
+	if got.ScanInterval != 3600 || !got.RegistryInsecure || got.RegistryMirror != "mirror.example.com" || !got.DisableDefaultWatch {
+		t.Fatalf("unrelated keys clobbered env defaults: %+v", got)
+	}
+
+	live.ApplyMap(map[string]string{"registry_insecure": "false", "scan_interval": "60"})
+	got = live.Snapshot()
+	if got.RegistryInsecure || got.ScanInterval != 60 || got.RegistryMirror != "mirror.example.com" {
+		t.Fatalf("explicit keys not applied or unrelated fields changed: %+v", got)
+	}
+}
+
 // 旧库无 scan_mode / scan_daily_time 键时应默认间隔模式，平滑升级。
 func TestSettingsFromMapLegacy(t *testing.T) {
 	s := SettingsFromMap(map[string]string{"scan_interval": "3600"})
