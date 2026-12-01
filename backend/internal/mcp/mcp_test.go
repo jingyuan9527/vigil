@@ -18,7 +18,7 @@ func openTestStore(t *testing.T) *store.Store {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	t.Cleanup(func() { /* 临时目录由测试框架回收 */ })
+	t.Cleanup(func() { _ = st.Close() })
 	img := &models.Image{
 		Name: "nginx", Reference: "nginx:1.27", Registry: "docker.io", Tag: "1.27",
 		Source: "manual", Status: models.StatusUpdateAvailable, CreatedAt: time.Now(),

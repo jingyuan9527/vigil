@@ -12,9 +12,13 @@ import (
 
 // Client 通过 Docker Engine API（HTTP）与守护进程通信。
 // 支持 unix socket（Linux 容器场景，挂载 /var/run/docker.sock）与 tcp。
+//
+// http 用于短请求（列举/检查），write 用于可能持续数分钟的写操作
+// （pull/stop/create/start），不设全局超时，由调用方 context 控制。
 type Client struct {
 	baseURL string
 	http    *http.Client
+	write   *http.Client
 }
 
 // NewClient 根据 DOCKER_HOST 构造客户端。
@@ -26,23 +30,23 @@ func NewClient(dockerHost string) (*Client, error) {
 	switch {
 	case strings.HasPrefix(dockerHost, "unix://"):
 		sock := strings.TrimPrefix(dockerHost, "unix://")
+		tr := &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				d := net.Dialer{}
+				return d.DialContext(ctx, "unix", sock)
+			},
+		}
 		return &Client{
 			baseURL: "http://unix",
-			http: &http.Client{
-				Timeout: 10 * time.Second,
-				Transport: &http.Transport{
-					DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-						d := net.Dialer{}
-						return d.DialContext(ctx, "unix", sock)
-					},
-				},
-			},
+			http:    &http.Client{Timeout: 10 * time.Second, Transport: tr},
+			write:   &http.Client{Transport: tr},
 		}, nil
 	case strings.HasPrefix(dockerHost, "tcp://"):
 		addr := strings.TrimPrefix(dockerHost, "tcp://")
 		return &Client{
 			baseURL: "http://" + addr,
 			http:    &http.Client{Timeout: 15 * time.Second},
+			write:   &http.Client{},
 		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported DOCKER_HOST: %s (supported: unix://, tcp://)", dockerHost)
@@ -57,8 +61,9 @@ type imageSummary struct {
 
 // NewClientForTest 使用给定的 baseURL 与 http.Client 构造客户端，便于集成测试。
 // 其 baseURL 直接指向测试用 httptest 服务，绕过 unix/tcp 解析逻辑。
+// 读写共用同一 client：测试服务通常无长连接/超时差异。
 func NewClientForTest(baseURL string, hc *http.Client) *Client {
-	return &Client{baseURL: baseURL, http: hc}
+	return &Client{baseURL: baseURL, http: hc, write: hc}
 }
 
 // Ping 检查 Docker 守护进程是否可达。

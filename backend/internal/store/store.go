@@ -14,6 +14,14 @@ type Store struct {
 	db *sql.DB
 }
 
+// Close 关闭底层数据库连接；主要供测试在临时目录清理前释放文件句柄。
+func (s *Store) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}
+
 // Open 打开（必要时创建）数据库并做迁移。
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
@@ -117,6 +125,27 @@ func migrate(db *sql.DB) error {
 		seen_at  TEXT NOT NULL,
 		PRIMARY KEY (image_id, tag)
 	);
+	CREATE TABLE IF NOT EXISTS container_targets (
+		name       TEXT PRIMARY KEY,
+		mode       TEXT NOT NULL DEFAULT 'notify',
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE TABLE IF NOT EXISTS container_updates (
+		id             INTEGER PRIMARY KEY AUTOINCREMENT,
+		container_name TEXT NOT NULL,
+		image_ref      TEXT,
+		old_digest     TEXT,
+		new_digest     TEXT,
+		old_image_id   TEXT,
+		new_image_id   TEXT,
+		status         TEXT NOT NULL,
+		error          TEXT,
+		started_at     TEXT NOT NULL,
+		finished_at    TEXT
+	);
+	CREATE INDEX IF NOT EXISTS idx_container_updates_name_id
+		ON container_updates(container_name, id DESC);
 	CREATE INDEX IF NOT EXISTS idx_img_ref ON images(reference);
 	CREATE INDEX IF NOT EXISTS idx_ver_img ON image_versions(image_id);
 	CREATE INDEX IF NOT EXISTS idx_notif_read ON notifications(read);

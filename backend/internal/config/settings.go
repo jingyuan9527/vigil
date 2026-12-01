@@ -17,6 +17,7 @@ type Settings struct {
 	RegistryInsecure    bool   `json:"registry_insecure"`     // 是否允许 http 注册表
 	RegistryMirror      string `json:"registry_mirror"`       // 注册表镜像主机（非空时覆盖请求主机）
 	DisableDefaultWatch bool   `json:"disable_default_watch"` // 关闭内置演示监控列表
+	AutoUpdateCleanup   bool   `json:"auto_update_cleanup"`   // 容器自动更新成功后删除被替换的旧镜像
 }
 
 // 扫描调度模式。
@@ -68,6 +69,7 @@ type LiveSettings struct {
 	RegistryInsecure    bool
 	RegistryMirror      string
 	DisableDefaultWatch bool
+	AutoUpdateCleanup   bool
 }
 
 // NewLiveSettings 以环境变量初值构造 LiveSettings。
@@ -95,6 +97,7 @@ func (l *LiveSettings) Snapshot() Settings {
 		RegistryInsecure:    l.RegistryInsecure,
 		RegistryMirror:      l.RegistryMirror,
 		DisableDefaultWatch: l.DisableDefaultWatch,
+		AutoUpdateCleanup:   l.AutoUpdateCleanup,
 	}
 }
 
@@ -108,6 +111,7 @@ func (l *LiveSettings) Apply(s Settings) {
 	l.RegistryInsecure = s.RegistryInsecure
 	l.RegistryMirror = s.RegistryMirror
 	l.DisableDefaultWatch = s.DisableDefaultWatch
+	l.AutoUpdateCleanup = s.AutoUpdateCleanup
 	old := l.broadcast
 	l.broadcast = make(chan struct{})
 	l.mu.Unlock()
@@ -140,6 +144,7 @@ func SettingsToMap(s Settings) map[string]string {
 		"registry_insecure":     strconv.FormatBool(s.RegistryInsecure),
 		"registry_mirror":       s.RegistryMirror,
 		"disable_default_watch": strconv.FormatBool(s.DisableDefaultWatch),
+		"auto_update_cleanup":   strconv.FormatBool(s.AutoUpdateCleanup),
 	}
 }
 
@@ -167,6 +172,9 @@ func SettingsFromMap(m map[string]string) Settings {
 	}
 	if v, ok := m["disable_default_watch"]; ok {
 		s.DisableDefaultWatch = v == "true" || v == "1"
+	}
+	if v, ok := m["auto_update_cleanup"]; ok {
+		s.AutoUpdateCleanup = v == "true" || v == "1"
 	}
 	return s
 }

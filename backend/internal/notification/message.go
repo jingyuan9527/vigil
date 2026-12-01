@@ -88,6 +88,76 @@ func FormatNewerTag(tag string, aliases []string) string {
 	return fmt.Sprintf("%s(%s, …等%d个)", tag, strings.Join(aliases[:maxTagAliases], ", "), len(aliases))
 }
 
+// ContainerUpdatedMessage 构建「容器已更新」消息。
+// oldDigest/newDigest 为拉取前后的 manifest 摘要，可能为空（摘要不可用时）。
+func ContainerUpdatedMessage(container, imageRef, oldDigest, newDigest string) Message {
+	now := time.Now().Format("2006-01-02 15:04:05")
+	return Message{
+		Title: "Vigil 容器更新完成",
+		Markdown: fmt.Sprintf(
+			"### ✅ 容器已更新\n\n"+
+				"**容器**: `%s`\n\n"+
+				"**镜像**: `%s`\n\n"+
+				"**旧摘要**: `%s`\n\n"+
+				"**新摘要**: `%s`\n\n"+
+				"**时间**: %s\n",
+			container, imageRef, oldDigest, newDigest, now),
+		Text: fmt.Sprintf(
+			"✅ 容器已更新\n\n"+
+				"容器: %s\n\n"+
+				"镜像: %s\n\n"+
+				"旧摘要: %s\n\n"+
+				"新摘要: %s\n\n"+
+				"时间: %s\n",
+			container, imageRef, oldDigest, newDigest, now),
+	}
+}
+
+// 回滚状态：none 表示还没动过容器（check/pull/verify/stop 前失败），
+// done 表示旧容器已恢复，failed 表示回滚未完成、需要人工介入。
+const (
+	RollbackNone   = "none"
+	RollbackDone   = "done"
+	RollbackFailed = "failed"
+)
+
+// ContainerUpdateFailedMessage 构建「容器更新失败」消息。
+// rollback 使用 RollbackNone / RollbackDone / RollbackFailed。
+func ContainerUpdateFailedMessage(container, imageRef, stage, errMsg, rollback string) Message {
+	now := time.Now().Format("2006-01-02 15:04:05")
+	statusMd := "**回滚**: 无需回滚，容器未被改动"
+	statusText := "回滚: 无需回滚，容器未被改动"
+	switch rollback {
+	case RollbackDone:
+		statusMd = "**回滚**: 已完成，旧容器已恢复"
+		statusText = "回滚: 已完成，旧容器已恢复"
+	case RollbackFailed:
+		statusMd = "**回滚**: 未完成，请立即人工检查容器状态"
+		statusText = "回滚: 未完成，请立即人工检查容器状态"
+	}
+	return Message{
+		Title: "Vigil 容器更新失败",
+		Markdown: fmt.Sprintf(
+			"### ❌ 容器更新失败\n\n"+
+				"**容器**: `%s`\n\n"+
+				"**镜像**: `%s`\n\n"+
+				"**失败阶段**: `%s`\n\n"+
+				"%s\n\n"+
+				"**错误**: %s\n\n"+
+				"**时间**: %s\n",
+			container, imageRef, stage, statusMd, errMsg, now),
+		Text: fmt.Sprintf(
+			"❌ 容器更新失败\n\n"+
+				"容器: %s\n\n"+
+				"镜像: %s\n\n"+
+				"失败阶段: %s\n\n"+
+				"%s\n\n"+
+				"错误: %s\n\n"+
+				"时间: %s\n",
+			container, imageRef, stage, statusText, errMsg, now),
+	}
+}
+
 // TestMessage 构建渠道连通性测试消息。
 func TestMessage() Message {
 	now := time.Now().Format("2006-01-02 15:04:05")

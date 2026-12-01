@@ -21,16 +21,17 @@ import (
 
 // Scanner 负责采集镜像、按检测模式检测远端版本变化并生成通知。
 type Scanner struct {
-	cfg      *config.Config
-	store    *store.Store
-	docker   *docker.Client
-	reg      atomic.Pointer[registry.Client] // 原子指针：设置页热替换时扫描 goroutine 并发读取
-	settings *config.LiveSettings
-	running  atomic.Bool // 扫描单飞锁：同一时刻只允许一个扫描执行
+	cfg        *config.Config
+	store      *store.Store
+	docker     *docker.Client
+	reg        atomic.Pointer[registry.Client] // 原子指针：设置页热替换时扫描 goroutine 并发读取
+	settings   *config.LiveSettings
+	dispatcher *notification.Dispatcher
+	running    atomic.Bool // 扫描单飞锁：同一时刻只允许一个扫描执行
 }
 
 func New(cfg *config.Config, st *store.Store, dcli *docker.Client, reg *registry.Client, settings *config.LiveSettings) *Scanner {
-	s := &Scanner{cfg: cfg, store: st, docker: dcli, settings: settings}
+	s := &Scanner{cfg: cfg, store: st, docker: dcli, settings: settings, dispatcher: notification.NewDispatcher(st)}
 	s.reg.Store(reg)
 	return s
 }
@@ -41,6 +42,16 @@ func (s *Scanner) SetRegistry(reg *registry.Client) { s.reg.Store(reg) }
 // registry 返回当前生效的注册表客户端。
 func (s *Scanner) registry() *registry.Client { return s.reg.Load() }
 
+// Registry 返回当前生效的注册表客户端，供同一进程内的容器更新器复用热替换结果。
+func (s *Scanner) Registry() *registry.Client { return s.registry() }
+
+// SetDispatcher 允许主程序把扫描器与更新器接入同一个无状态 Dispatcher。
+func (s *Scanner) SetDispatcher(d *notification.Dispatcher) {
+	if d != nil {
+		s.dispatcher = d
+	}
+}
+
 // DefaultWatchRefs 返回内置演示监控列表的引用，
 // 供设置页关闭演示列表时清理已产生的演示镜像行。
 func (s *Scanner) DefaultWatchRefs() []string { return s.cfg.DefaultWatch }
@@ -49,34 +60,15 @@ func (s *Scanner) DefaultWatchRefs() []string { return s.cfg.DefaultWatch }
 // latestTag 是仓库远端版本号最高的 tag（尽力而为，取不到传空串）。
 // 站内通知已同步落库，外部推送失败只记日志、不回滚。
 func (s *Scanner) notifyUpdate(ref, oldDigest, newDigest, latestTag string) {
-	channels, err := s.store.ListChannels(true)
-	if err != nil || len(channels) == 0 {
-		return
-	}
 	msg := notification.UpdateMessage(ref, oldDigest, newDigest, latestTag)
-	s.fanout(channels, msg, "update", ref)
+	s.dispatcher.Fanout(msg, "update", ref)
 }
 
 // notifyNewTag 异步扇出「可选更新」（新版本标签）通知到所有启用渠道。
 // aliases 是同 digest 的其余别名 tag，随主 tag 一并展示。
 func (s *Scanner) notifyNewTag(ref, curTag, newTag string, aliases []string) {
-	channels, err := s.store.ListChannels(true)
-	if err != nil || len(channels) == 0 {
-		return
-	}
 	msg := notification.NewTagMessage(ref, curTag, newTag, aliases)
-	s.fanout(channels, msg, "new-tag", ref)
-}
-
-// fanout 把消息并行发送到全部启用渠道，逐渠道上报失败（不互相阻塞、不打断扫描）。
-func (s *Scanner) fanout(channels []store.Channel, msg notification.Message, notifType, ref string) {
-	for _, c := range channels {
-		go func(c store.Channel) {
-			if err := notification.Send(context.Background(), c.Kind, c.Config, msg); err != nil {
-				log.Printf("notify %s(%s) %s failed for %s: %v", c.Kind, c.Name, notifType, ref, err)
-			}
-		}(c)
-	}
+	s.dispatcher.Fanout(msg, "new-tag", ref)
 }
 
 type job struct {

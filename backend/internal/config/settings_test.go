@@ -64,6 +64,7 @@ func TestSettingsMapRoundTrip(t *testing.T) {
 		RegistryInsecure:    true,
 		RegistryMirror:      "mirror.example.com",
 		DisableDefaultWatch: true,
+		AutoUpdateCleanup:   true,
 	}
 	out := SettingsFromMap(SettingsToMap(in))
 	if out != in {
@@ -80,5 +81,8 @@ func TestSettingsFromMapLegacy(t *testing.T) {
 	// disable_default_watch 缺省应为 true：演示列表默认关闭（与部署默认一致）
 	if !s.DisableDefaultWatch {
 		t.Error("legacy map without disable_default_watch should default to true (demo off)")
+	}
+	if s.AutoUpdateCleanup {
+		t.Error("legacy map without auto_update_cleanup should default to false")
 	}
 }
