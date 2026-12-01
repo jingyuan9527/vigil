@@ -74,6 +74,7 @@ export const api = {
   settings: () => getJSON('/settings'),
   saveSettings: (s) => putJSON('/settings', s),
   containers: () => getJSON('/containers'),
+  monitor: () => getJSON('/monitor'),
   saveContainerTargets: (targets) => putJSON('/containers/targets', { targets }),
   updateContainer: (name) => postJSON('/containers/' + encodeURIComponent(name) + '/update'),
   containerUpdates: (limit = 50) => getJSON('/container-updates?limit=' + limit),

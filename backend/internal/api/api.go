@@ -77,6 +77,7 @@ func NewRouterWithDeps(staticDir string, st *store.Store, sc *scanner.Scanner, r
 	mux.HandleFunc("/api/settings", a.handleSettings)
 	mux.HandleFunc("/api/containers", a.handleContainers)
 	mux.HandleFunc("/api/containers/", a.handleContainerAction)
+	mux.HandleFunc("/api/monitor", a.handleMonitor)
 	mux.HandleFunc("/api/container-updates", a.handleContainerUpdates)
 	mux.HandleFunc("/api/notifications", a.notifications)
 	mux.HandleFunc("/api/notifications/read-all", a.notificationsReadAll)

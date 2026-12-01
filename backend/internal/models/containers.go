@@ -60,3 +60,31 @@ type ContainerInfo struct {
 	ImageStatus string           `json:"image_status,omitempty"`
 	LastUpdate  *ContainerUpdate `json:"last_update,omitempty"`
 }
+
+// MonitoredImage 是监控页里某个容器关联的镜像监控信息（镜像表富对象，供单页内做对比/忽略/模式等操作）。
+type MonitoredImage struct {
+	ID            int64       `json:"id"`
+	Reference     string      `json:"reference"`
+	Status        ImageStatus `json:"status"`
+	Ignored       bool        `json:"ignored"`
+	Mode          string      `json:"mode,omitempty"`
+	EffectiveMode string      `json:"effective_mode,omitempty"`
+	LocalDigest   string      `json:"local_digest,omitempty"`
+	RemoteDigest  string      `json:"remote_digest,omitempty"`
+	Source        string      `json:"source"`
+	LastCheck     *time.Time  `json:"last_check,omitempty"`
+}
+
+// MonitorItem 是监控页主体行：一个容器（可运行/已停止/已配置但缺失），附其镜像监控信息。
+type MonitorItem struct {
+	Name       string           `json:"name"`
+	ID         string           `json:"id,omitempty"`
+	Image      string           `json:"image,omitempty"`
+	State      string           `json:"state"`
+	Status     string           `json:"status,omitempty"`
+	Target     bool             `json:"target"`
+	Mode       ContainerMode    `json:"mode,omitempty"`
+	Self       bool             `json:"self"`
+	ImageInfo  *MonitoredImage  `json:"image_info,omitempty"`
+	LastUpdate *ContainerUpdate `json:"last_update,omitempty"`
+}

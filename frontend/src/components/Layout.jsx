@@ -8,8 +8,7 @@ import Logo from './Logo'
 
 const nav = [
   { to: '/', label: '仪表盘', short: '仪表', icon: GridIcon, end: true },
-  { to: '/images', label: '镜像', short: '镜像', icon: BoxIcon },
-  { to: '/containers', label: '容器', short: '容器', icon: ContainerIcon },
+  { to: '/monitor', label: '监控', short: '监控', icon: ContainerIcon },
   { to: '/compare', label: '对比', short: '对比', icon: GitIcon },
   { to: '/notifications', label: '通知', short: '通知', icon: BellIcon },
   { to: '/settings', label: '设置', short: '设置', icon: GearIcon },
@@ -105,7 +104,7 @@ export default function Layout() {
               }
             >
               <n.icon />
-              <span className="whitespace-nowrap">{n.label === '镜像' ? '镜像列表' : n.label === '容器' ? '容器更新' : n.label === '对比' ? '版本对比' : n.label === '通知' ? '更新通知' : n.label}</span>
+              <span className="whitespace-nowrap">{n.label === '监控' ? '监控' : n.label === '对比' ? '版本对比' : n.label === '通知' ? '更新通知' : n.label}</span>
               {n.to === '/notifications' && unread > 0 && (
                 <span className="ml-auto rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                   {unread}
@@ -241,13 +240,6 @@ function GridIcon() {
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
       <rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" />
-    </svg>
-  )
-}
-function BoxIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 8 12 3 3 8v8l9 5 9-5V8Z" /><path d="m3 8 9 5 9-5" /><path d="M12 13v8" />
     </svg>
   )
 }
