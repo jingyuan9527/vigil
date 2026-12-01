@@ -18,7 +18,7 @@ function AppRoutes() {
   // 校验 cookie 期间避免登录页闪现
   if (checking) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-zinc-900">
+      <div className="flex min-h-dvh items-center justify-center bg-zinc-50 dark:bg-zinc-950">
         <span className="h-5 w-5 animate-spin rounded-full border-2 border-zinc-300 border-t-blue-500 dark:border-zinc-600 dark:border-t-blue-500" />
       </div>
     )

@@ -22,7 +22,7 @@ export function ToastProvider({ children }) {
     <ToastCtx.Provider value={toast}>
       {children}
       {createPortal(
-        <div className="pointer-events-none fixed inset-x-0 top-4 z-[60] flex flex-col items-center gap-3 px-4 sm:items-end sm:px-6">
+        <div className="pointer-events-none fixed inset-x-0 top-[68px] z-[60] flex flex-col items-center gap-3 px-4 sm:top-[96px] sm:items-end sm:px-6">
           {toasts.map((t) => (
             <div
               key={t.id}

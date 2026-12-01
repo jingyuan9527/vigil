@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { api, fmtTime, SCAN_DONE_EVENT } from '../api/client'
+import { api, fmtTime, scanStatusLabel, SCAN_DONE_EVENT } from '../api/client'
 import { useTheme } from '../context/ThemeContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from './Toast'
 import Logo from './Logo'
 
 const nav = [
-  { to: '/', label: '仪表盘', icon: GridIcon, end: true },
-  { to: '/images', label: '镜像', icon: BoxIcon },
-  { to: '/containers', label: '容器', icon: ContainerIcon },
-  { to: '/compare', label: '对比', icon: GitIcon },
-  { to: '/notifications', label: '通知', icon: BellIcon },
-  { to: '/settings', label: '设置', icon: GearIcon },
+  { to: '/', label: '仪表盘', short: '仪表', icon: GridIcon, end: true },
+  { to: '/images', label: '镜像', short: '镜像', icon: BoxIcon },
+  { to: '/containers', label: '容器', short: '容器', icon: ContainerIcon },
+  { to: '/compare', label: '对比', short: '对比', icon: GitIcon },
+  { to: '/notifications', label: '通知', short: '通知', icon: BellIcon },
+  { to: '/settings', label: '设置', short: '设置', icon: GearIcon },
 ]
 
 export default function Layout() {
@@ -182,7 +182,7 @@ export default function Layout() {
                 <span className="ml-2">
                   {lastScan.status === 'done'
                     ? ` · 已检查 ${lastScan.images_checked} 个，发现 ${lastScan.updates_found} 处更新`
-                    : ` · ${lastScan.status}`}
+                    : ` · ${scanStatusLabel(lastScan.status)}`}
                 </span>
               )}
             </div>
@@ -212,10 +212,10 @@ export default function Layout() {
             to={n.to}
             end={n.end}
             className={({ isActive }) =>
-              `group relative flex flex-1 flex-col items-center justify-center gap-1.5 py-2 min-h-[56px] text-xs font-medium transition-colors ${
+              `group relative flex flex-1 flex-col items-center justify-center gap-1 py-2 min-h-[56px] text-[11px] font-medium transition-colors ${
                 isActive
-                  ? 'text-blue-600 dark:text-blue-400'
-                  : 'text-zinc-400 dark:text-zinc-500'
+                  ? 'bg-blue-50/80 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400'
+                  : 'text-zinc-400 hover:bg-zinc-50 dark:text-zinc-500 dark:hover:bg-zinc-800/60'
               }`
             }
           >
@@ -227,7 +227,7 @@ export default function Layout() {
                 </span>
               )}
             </span>
-            {n.label}
+            {n.short || n.label}
           </NavLink>
         ))}
       </nav>

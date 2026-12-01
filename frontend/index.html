@@ -8,6 +8,21 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#1d4ed8" />
+    <script>
+      // 在首次绘制前同步主题，避免深色偏好用户看到浅色闪屏。
+      (function () {
+        try {
+          var saved = localStorage.getItem('vigil-theme')
+          var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches
+          var root = document.documentElement
+          root.classList.toggle('dark', dark)
+          root.style.colorScheme = dark ? 'dark' : 'light'
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#18181b' : '#1d4ed8')
+        } catch (e) {
+          /* 隐私模式下 localStorage 不可用时使用默认浅色 */
+        }
+      })()
+    </script>
     <meta name="description" content="Vigil — 轻量自托管的 Docker 镜像更新监控与通知工具" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

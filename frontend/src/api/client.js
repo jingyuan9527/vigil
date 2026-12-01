@@ -134,3 +134,19 @@ export function fmtShort(t) {
   }
   return `${d.getMonth() + 1}/${d.getDate()}`
 }
+
+// 扫描状态统一中文文案：避免仪表盘直接显示 done/running/failed 等内部枚举。
+export function scanStatusLabel(status) {
+  switch (status) {
+    case 'done':
+      return '已完成'
+    case 'running':
+      return '扫描中'
+    case 'failed':
+      return '失败'
+    case 'pending':
+      return '等待中'
+    default:
+      return status || '—'
+  }
+}

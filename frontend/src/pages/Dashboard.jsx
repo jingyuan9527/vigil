@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, fmtTime, fmtShort, shortDigest } from '../api/client'
+import { api, fmtTime, fmtShort, scanStatusLabel, shortDigest } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import BentoCard from '../components/BentoCard'
 import StatusBadge from '../components/StatusBadge'
@@ -77,7 +77,7 @@ export default function Dashboard() {
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">
       <div className="bento-grid">
         {/* Hero 大卡片 */}
-        <BentoCard span="lg" className="bg-gradient-to-br from-blue-500 to-purple-600 text-white">
+        <BentoCard span="lg" className="bg-gradient-to-br from-sky-500 to-blue-700 text-white">
           <div className="flex h-full flex-col justify-between">
             <div>
               <div className="inline-flex rounded-xl bg-white/15 px-2.5 py-1 text-xs font-medium">系统状态</div>
@@ -140,7 +140,7 @@ export default function Dashboard() {
         <BentoCard span="tall">
           <div className="mb-3 flex items-center justify-between">
             <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">最近更新动态</h3>
-            <button onClick={() => navigate('/notifications')} className="text-xs font-medium text-bento-accent hover:underline">查看全部</button>
+            <button onClick={() => navigate('/notifications')} className="text-xs font-medium text-bento-accent hover:underline dark:text-blue-400">查看全部</button>
           </div>
           <div className="max-h-[22rem] space-y-1 overflow-y-auto pr-1">
             {updates.length === 0 && notifs.length === 0 && (
@@ -151,7 +151,7 @@ export default function Dashboard() {
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">{i.reference}</div>
-                    <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-400">
+                    <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
                       {shortDigest(i.local_digest)} → {shortDigest(i.remote_digest)}
                     </div>
                   </div>
@@ -164,9 +164,9 @@ export default function Dashboard() {
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">{n.reference}</div>
-                    <div className="mt-0.5 text-[11px] text-zinc-400">{n.type === 'new-tag' ? `可选更新 → ${n.new_tag}` : '有新版本'}</div>
+                    <div className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">{n.type === 'new-tag' ? `可选更新 → ${n.new_tag}` : '有新版本'}</div>
                   </div>
-                  <span className="shrink-0 text-[11px] text-zinc-400">{fmtShort(n.created_at)}</span>
+                  <span className="shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">{fmtShort(n.created_at)}</span>
                 </div>
               </div>
             ))}
@@ -178,7 +178,7 @@ export default function Dashboard() {
           <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">扫描信息</h3>
           <div className="mt-3 space-y-2 text-sm">
             <Row k="最近扫描" v={stats.last_scan_at ? fmtTime(stats.last_scan_at) : '暂无'} />
-            <Row k="扫描状态" v={stats.last_scan_status || '—'} />
+            <Row k="扫描状态" v={scanStatusLabel(stats.last_scan_status)} />
             <Row k="监控引用" v={`${stats.total} 个`} />
           </div>
           <button onClick={() => navigate('/images')} className="mt-4 w-full rounded-xl border border-zinc-200 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800">

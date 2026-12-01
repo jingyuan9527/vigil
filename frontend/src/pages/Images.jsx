@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, fmtTime, fmtShort, modeLabel, shortDigest, SCAN_DONE_EVENT } from '../api/client'
 import BentoCard from '../components/BentoCard'
@@ -38,6 +38,7 @@ export default function Images() {
   const [adding, setAdding] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [confirmId, setConfirmId] = useState(null) // 待确认移除的镜像 id
+  const listRef = useRef(null)
 
   const load = async () => {
     setLoading(true)
@@ -54,10 +55,11 @@ export default function Images() {
     }
   }
 
+  // 过滤是客户端完成的，筛选变化不应重新请求数据、闪整屏 Spinner。
   useEffect(() => {
     load()
     // eslint-disable-next-line
-  }, [filter])
+  }, [])
 
   // 顶栏「立即扫描」/ 通知页「全部重新扫描」结束后自动刷新列表数据
   useEffect(() => {
@@ -91,10 +93,8 @@ export default function Images() {
 
   const goPage = (p) => {
     setPage(p)
-    // 切换分页后让列表回到可视区顶部
-    requestAnimationFrame(() => {
-      document.querySelector('.img-list-top')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-    })
+    // 切换分页后让真正滚动的内层容器回到顶部
+    listRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const onAdd = async (e) => {
@@ -185,8 +185,8 @@ export default function Images() {
         />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-      {loading ? (
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pr-1">
+      {loading && images.length === 0 ? (
         <Spinner label="加载镜像…" />
       ) : loadError ? (
         <ErrorState message="镜像列表加载失败" onRetry={load} />
@@ -266,7 +266,7 @@ export default function Images() {
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-xs text-zinc-400">
+                  <div className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-xs text-zinc-400 dark:text-zinc-500">
                     <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${img.source === 'docker' ? 'bg-blue-400' : img.source === 'default' ? 'bg-amber-400' : 'bg-zinc-300 dark:bg-zinc-600'}`} />
                     <span className="shrink-0">{img.source === 'docker' ? 'Docker' : img.source === 'default' ? '演示' : '手动'}</span>
                     <span className="shrink-0 text-zinc-300 dark:text-zinc-600">·</span>
@@ -287,7 +287,7 @@ export default function Images() {
 
               {/* 检测模式覆写 */}
               <div className="mt-3 flex items-center gap-2">
-                <span className="shrink-0 text-[11px] text-zinc-400">检测模式</span>
+                <span className="shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">检测模式</span>
                 <select
                   value={img.mode || 'auto'}
                   disabled={img.ignored}
@@ -318,7 +318,7 @@ export default function Images() {
                   </button>
                   <button
                     onClick={() => onToggleIgnore(img)}
-                    title={img.ignored ? '恢复该镜像的更新提醒' : '忽略该镜像的更新提醒（仍扫描不提醒）'}
+                    title={img.ignored ? '恢复该镜像的全部检测' : '忽略后跳过全部检测（不校验摘要/标签、不产生通知）'}
                     className={`shrink-0 rounded-xl border px-3 py-1.5 text-sm font-medium transition-colors active:scale-95 ${
                       img.ignored
                         ? 'border-emerald-300 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-400 dark:hover:bg-emerald-500/10'

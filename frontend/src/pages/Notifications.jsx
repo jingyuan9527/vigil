@@ -58,6 +58,7 @@ export default function Notifications() {
   const [confirmRescan, setConfirmRescan] = useState(false) // 强制扫描确认弹窗
   const [loadError, setLoadError] = useState(false)
   const pollRef = useRef(null) // 强制扫描轮询器：登记到 ref 供卸载清理
+  const listRef = useRef(null)
 
   // 卸载时清掉仍在跑的扫描轮询，防止悬空定时器继续 setState
   useEffect(() => () => clearInterval(pollRef.current), [])
@@ -165,19 +166,23 @@ export default function Notifications() {
       setScanning(false)
       return
     }
-    // 轮询扫描状态直到结束：固定延时刷新会停在过期的 running 状态（扫描可能远超 6s）
-    const deadline = Date.now() + 180_000
+    // 与顶栏「立即扫描」一致：容器更新 + 扫描的完整周期可能远超 3 分钟，
+    // 且 cycle_running 覆盖整个周期，不能只看单次 scan 的 running。
+    const deadline = Date.now() + 30 * 60_000
     clearInterval(pollRef.current) // 组件生命周期内重复触发时先清旧轮询
     pollRef.current = setInterval(async () => {
       if (Date.now() > deadline) {
         clearInterval(pollRef.current)
         setScanning(false)
+        refreshNotifs?.()
+        window.dispatchEvent(new Event(SCAN_DONE_EVENT))
         return
       }
       try {
         const s = await api.scans()
         const cur = s.scans && s.scans[0]
-        if (!cur || cur.status === 'running') return
+        const running = s.cycle_running !== undefined ? s.cycle_running : !!cur && cur.status === 'running'
+        if (running) return
         clearInterval(pollRef.current)
         setScanning(false)
         await load()
@@ -197,9 +202,7 @@ export default function Notifications() {
 
   const goPage = (key) => (p) => {
     setPages((prev) => ({ ...prev, [key]: p }))
-    requestAnimationFrame(() => {
-      document.querySelector('.notif-list-top')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-    })
+    listRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   return (
@@ -212,7 +215,7 @@ export default function Notifications() {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => setUnreadOnly((v) => !v)}
-            className={`rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
+            className={`min-h-11 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
               unreadOnly ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'
             }`}
           >
@@ -221,21 +224,21 @@ export default function Notifications() {
           <button
             onClick={markAll}
             disabled={unread === 0}
-            className="rounded-xl border border-zinc-200 px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            className="min-h-11 rounded-xl border border-zinc-200 px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
             全部已读
           </button>
           <button
             onClick={() => setConfirmClear(true)}
             disabled={readCount === 0}
-            className="rounded-xl border border-rose-200 px-3 py-2 text-sm font-medium text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:text-rose-400 dark:hover:bg-rose-500/10"
+            className="min-h-11 rounded-xl border border-rose-200 px-3 py-2 text-sm font-medium text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:text-rose-400 dark:hover:bg-rose-500/10"
           >
             清空已读
           </button>
           <button
             onClick={() => setConfirmRescan(true)}
             disabled={scanning}
-            className="inline-flex items-center gap-2 rounded-xl bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-60 active:scale-95 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-60 active:scale-95 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={scanning ? 'animate-spin' : ''}>
               <path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v6h-6" />
@@ -262,7 +265,7 @@ export default function Notifications() {
       </BentoCard>
 
       {/* 分组列表：宽屏左右两列（高优先级在左），各组独立折叠 + 分页 */}
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pr-1">
       {loading ? (
         <Spinner label="加载通知…" />
       ) : loadError ? (
@@ -355,7 +358,7 @@ function NotifGroup({ group, page, collapsed, onToggle, onPage, onMarkRead }) {
       <button
         onClick={onToggle}
         aria-expanded={!collapsed}
-        className="flex w-full shrink-0 items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-zinc-50 md:px-6 dark:hover:bg-zinc-800/50"
+        className="flex w-full shrink-0 items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-zinc-50 md:px-5 dark:hover:bg-zinc-800/50"
       >
         <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${group.iconCls}`}>{group.icon}</span>
         <div className="min-w-0 flex-1">
@@ -382,12 +385,17 @@ function NotifGroup({ group, page, collapsed, onToggle, onPage, onMarkRead }) {
           <>
             <ul className="flex-1 divide-y divide-zinc-100 dark:divide-zinc-800">
               {pageItems.map((n) => (
-                <li key={n.id} className={`flex items-start gap-3 px-4 py-3 transition-colors hover:bg-zinc-50 md:px-5 dark:hover:bg-zinc-800/50 ${n.read ? 'opacity-60' : ''}`}>
+                <li key={n.id} className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-zinc-50 md:px-5 dark:hover:bg-zinc-800/50">
                   <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? 'bg-zinc-300 dark:bg-zinc-600' : group.rowAccent}`} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100" title={n.reference}>{n.reference}</span>
-                      <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">{fmtShort(n.created_at)}</span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        {n.read && (
+                          <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">已读</span>
+                        )}
+                        <span className="text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">{fmtShort(n.created_at)}</span>
+                      </span>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs text-zinc-500 dark:text-zinc-400">
                       {n.type === 'new-tag' ? (
