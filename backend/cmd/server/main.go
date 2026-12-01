@@ -13,11 +13,14 @@ import (
 	"vigil/internal/api"
 	"vigil/internal/auth"
 	"vigil/internal/config"
+	"vigil/internal/cycle"
 	"vigil/internal/docker"
 	"vigil/internal/mcp"
+	"vigil/internal/notification"
 	"vigil/internal/registry"
 	"vigil/internal/scanner"
 	"vigil/internal/store"
+	"vigil/internal/updater"
 )
 
 func main() {
@@ -106,9 +109,18 @@ func main() {
 	liveSnap := live.Snapshot()
 	reg := registry.NewClientWithMirror(liveSnap.RegistryInsecure, liveSnap.RegistryMirror)
 	sc := scanner.New(cfg, st, dcli, reg, live)
+	dispatcher := notification.NewDispatcher(st)
+	sc.SetDispatcher(dispatcher)
+	up := updater.New(dcli, st, live, reg, dispatcher)
+	// ReconcileOrphans 内部先对账、收尾后再回收陈旧 running 行：
+	// 若在它之前调用 ReapStale，中断记录会先被标记失败，备份容器将永远得不到恢复。
+	reconcileCtx, reconcileCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	up.ReconcileOrphans(reconcileCtx) // 恢复上次进程在 stop/rename 后退出留下的备份容器
+	reconcileCancel()
+	cy := cycle.New(sc, up)
 
-	// 启动时立即扫描一次
-	go sc.Run(context.Background(), false)
+	// 启动时立即扫描一次；首扫只做镜像检测，避免每次重启都触发容器重建。
+	go cy.RunStartup(context.Background())
 
 	// 周期/每日定时扫描：调度参数可由页面动态调整，变化时自动重新计时。
 	go func() {
@@ -137,7 +149,7 @@ func main() {
 			}
 			select {
 			case <-tm.C:
-				sc.Run(context.Background(), false)
+				cy.Run(context.Background(), false)
 				// 扫描结束后重新读取调度参数（可能已被页面修改）
 			case <-ch:
 				tm.Stop()
@@ -145,10 +157,17 @@ func main() {
 		}
 	}()
 
-	router := api.NewRouter(cfg.StaticDir, st, sc, reg, live, jwtSecret)
+	router := api.NewRouterWithDeps(cfg.StaticDir, st, sc, reg, live, jwtSecret, api.Deps{
+		Docker: dcli, Updater: up, Cycle: cy,
+	})
 	srv := &http.Server{
-		Addr:    ":" + cfg.Port,
-		Handler: router,
+		Addr:              ":" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 
 	go func() {
@@ -166,4 +185,13 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+
+	// 容器重建使用 WithoutCancel，退出时给它最多 90 秒收尾，避免停在 stop/rename 中间。
+	drainUntil := time.Now().Add(90 * time.Second)
+	for up.IsRunning() && time.Now().Before(drainUntil) {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if up.IsRunning() {
+		log.Printf("shutdown with container update in flight; a target may be stopped under its -vigil-old-* backup name")
+	}
 }

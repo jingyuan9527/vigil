@@ -16,12 +16,15 @@ import (
 
 	"vigil/internal/auth"
 	"vigil/internal/config"
+	"vigil/internal/cycle"
+	"vigil/internal/docker"
 	"vigil/internal/mcp"
 	"vigil/internal/models"
 	"vigil/internal/notification"
 	"vigil/internal/registry"
 	"vigil/internal/scanner"
 	"vigil/internal/store"
+	"vigil/internal/updater"
 )
 
 type api struct {
@@ -32,11 +35,29 @@ type api struct {
 	settings     *config.LiveSettings
 	jwtSecret    []byte
 	loginLimiter *auth.LoginLimiter
+	docker       *docker.Client
+	updater      *updater.Updater
+	cycle        *cycle.Runner
+}
+
+// Deps 是容器更新相关依赖；NewRouter 的旧调用方可以留空。
+type Deps struct {
+	Docker  *docker.Client
+	Updater *updater.Updater
+	Cycle   *cycle.Runner
 }
 
 // NewRouter 构造 HTTP 处理器：/api 走接口，其余路径回退到前端静态资源（SPA）。
 func NewRouter(staticDir string, st *store.Store, sc *scanner.Scanner, reg *registry.Client, settings *config.LiveSettings, jwtSecret []byte) http.Handler {
-	a := &api{store: st, scanner: sc, staticDir: staticDir, settings: settings, jwtSecret: jwtSecret, loginLimiter: auth.NewLoginLimiter()}
+	return NewRouterWithDeps(staticDir, st, sc, reg, settings, jwtSecret, Deps{})
+}
+
+// NewRouterWithDeps 在 NewRouter 基础上注入容器更新依赖。
+func NewRouterWithDeps(staticDir string, st *store.Store, sc *scanner.Scanner, reg *registry.Client, settings *config.LiveSettings, jwtSecret []byte, deps Deps) http.Handler {
+	a := &api{
+		store: st, scanner: sc, staticDir: staticDir, settings: settings, jwtSecret: jwtSecret,
+		loginLimiter: auth.NewLoginLimiter(), docker: deps.Docker, updater: deps.Updater, cycle: deps.Cycle,
+	}
 	a.reg.Store(reg)
 	mux := http.NewServeMux()
 
@@ -54,6 +75,9 @@ func NewRouter(staticDir string, st *store.Store, sc *scanner.Scanner, reg *regi
 	mux.HandleFunc("/api/scan", a.scan)
 	mux.HandleFunc("/api/scans", a.scans)
 	mux.HandleFunc("/api/settings", a.handleSettings)
+	mux.HandleFunc("/api/containers", a.handleContainers)
+	mux.HandleFunc("/api/containers/", a.handleContainerAction)
+	mux.HandleFunc("/api/container-updates", a.handleContainerUpdates)
 	mux.HandleFunc("/api/notifications", a.notifications)
 	mux.HandleFunc("/api/notifications/read-all", a.notificationsReadAll)
 	mux.HandleFunc("/api/notifications/clear-read", a.notificationsClearRead)
@@ -429,6 +453,20 @@ func (a *api) scan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	force := r.URL.Query().Get("force") == "1"
+	// 手动更新持锁期间，周期会主动跳过扫描；这里提前拒绝，避免返回 202 却什么都不做。
+	if a.updater != nil && a.updater.IsRunning() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "容器更新进行中，请稍后重试"})
+		return
+	}
+	if a.cycle != nil {
+		if a.cycle.IsRunning() {
+			writeJSON(w, http.StatusOK, map[string]interface{}{"result": "scan already running", "force": force})
+			return
+		}
+		go a.cycle.Run(context.Background(), force)
+		writeJSON(w, http.StatusAccepted, map[string]interface{}{"result": "scan started", "force": force})
+		return
+	}
 	if a.scanner.IsRunning() {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"result": "scan already running", "force": force})
 		return
@@ -505,6 +543,9 @@ func (a *api) handleSettings(w http.ResponseWriter, r *http.Request) {
 			newReg := registry.NewClientWithMirror(next.RegistryInsecure, next.RegistryMirror)
 			a.reg.Store(newReg)
 			a.scanner.SetRegistry(newReg)
+			if a.updater != nil {
+				a.updater.SetRegistry(newReg)
+			}
 		}
 
 		writeJSON(w, http.StatusOK, next)
@@ -519,7 +560,18 @@ func (a *api) scans(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"scans": list, "count": len(list)})
+	cycleRunning := a.scanner.IsRunning()
+	autoUpdateRunning := false
+	if a.cycle != nil {
+		cycleRunning = a.cycle.IsRunning()
+		autoUpdateRunning = a.cycle.UpdateRunning()
+	} else if a.updater != nil {
+		autoUpdateRunning = a.updater.IsRunning()
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"scans": list, "count": len(list),
+		"cycle_running": cycleRunning, "auto_update_running": autoUpdateRunning,
+	})
 }
 
 func (a *api) notifications(w http.ResponseWriter, r *http.Request) {
@@ -634,7 +686,7 @@ func (a *api) testDingTalk(w http.ResponseWriter, r *http.Request) {
 	test := notification.TestMessage()
 	err := notification.SendDingTalk(context.Background(), webhook, secret, "Vigil 连通性测试", test.Markdown)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": false, "error": err.Error()})
+		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": false, "error": notification.RedactError(err)})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -754,7 +806,7 @@ func (a *api) handleChannelByID(w http.ResponseWriter, r *http.Request) {
 		}
 		testMsg := notification.TestMessage()
 		if err := notification.Send(context.Background(), ch.Kind, ch.Config, testMsg); err != nil {
-			writeJSON(w, http.StatusOK, map[string]interface{}{"ok": false, "error": err.Error()})
+			writeJSON(w, http.StatusOK, map[string]interface{}{"ok": false, "error": notification.RedactError(err)})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
