@@ -6,6 +6,7 @@ import StatusBadge from '../components/StatusBadge'
 import Spinner from '../components/Spinner'
 import ErrorState from '../components/ErrorState'
 import Drawer from '../components/Drawer'
+import { STATUS_ORDER } from '../components/ui'
 
 const TL_PREVIEW = 10 // 版本时间线默认展示条数，超出折叠
 const LATEST_VERSIONS = 2 // 版本号区域仅展示最近 N 个数字版本（最新者高亮）
@@ -16,9 +17,6 @@ const FILTERS = [
   { key: 'update-available', label: '有更新' },
   { key: 'up-to-date', label: '已是最新' },
 ]
-
-// 列表排序权重：有更新的镜像排最前，方便优先比对
-const STATUS_ORDER = { 'update-available': 0, unknown: 1, 'up-to-date': 2, stale: 3 }
 
 // 紧凑状态点（选择器用，替代整枚徽章省宽度）
 const STATUS_DOT = {

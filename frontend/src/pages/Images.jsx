@@ -8,6 +8,7 @@ import Pagination from '../components/Pagination'
 import ConfirmDialog from '../components/ConfirmDialog'
 import ErrorState from '../components/ErrorState'
 import { useToast } from '../components/Toast'
+import { STATUS_ORDER, BTN_BASE } from '../components/ui'
 
 // 概览卡统计项：即状态过滤入口（点击切换、再点取消），不再单设一排筛选 chips
 const OVERVIEW = [
@@ -22,9 +23,6 @@ const OVERVIEW = [
 ]
 
 const PAGE_SIZE = 12
-
-// 列表排序权重：有更新优先，便于一眼定位需要处理的镜像
-const STATUS_ORDER = { 'update-available': 0, unknown: 1, 'up-to-date': 2, stale: 3 }
 
 export default function Images() {
   const navigate = useNavigate()
@@ -175,7 +173,7 @@ export default function Images() {
       </div>
       </div>
 
-      {/* 搜索（状态筛选统一收口在下方「监控概览」统计卡） */}
+      {/* 搜索（状态筛选统一收口在下方「镜像概览」统计卡） */}
       <div className="shrink-0 flex justify-end">
         <input
           value={query}
@@ -312,14 +310,14 @@ export default function Images() {
                 <div className="flex gap-2">
                   <button
                     onClick={() => navigate('/compare?id=' + img.id)}
-                    className="flex-1 rounded-xl border border-zinc-200 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-50 active:scale-95 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:border-zinc-600"
+                    className={`${BTN_BASE} h-11 flex-1 border border-zinc-200 px-3 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 sm:h-9 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:border-zinc-600`}
                   >
                     详情
                   </button>
                   <button
                     onClick={() => onToggleIgnore(img)}
                     title={img.ignored ? '恢复该镜像的全部检测' : '忽略后跳过全部检测（不校验摘要/标签、不产生通知）'}
-                    className={`shrink-0 rounded-xl border px-3 py-1.5 text-sm font-medium transition-colors active:scale-95 ${
+                    className={`${BTN_BASE} h-11 shrink-0 border px-3 sm:h-9 ${
                       img.ignored
                         ? 'border-emerald-300 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-400 dark:hover:bg-emerald-500/10'
                         : 'border-zinc-200 text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200'
@@ -330,7 +328,7 @@ export default function Images() {
                   <button
                     onClick={() => setConfirmId(img.id)}
                     title="移除该镜像"
-                    className="shrink-0 rounded-xl border border-zinc-200 px-3 py-1.5 text-sm text-zinc-400 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-500 active:scale-95 dark:border-zinc-700 dark:hover:border-rose-800 dark:hover:bg-rose-500/10 dark:hover:text-rose-400"
+                    className={`${BTN_BASE} h-11 shrink-0 border border-zinc-200 px-3 text-zinc-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-500 sm:h-9 dark:border-zinc-700 dark:hover:border-rose-800 dark:hover:bg-rose-500/10 dark:hover:text-rose-400`}
                   >
                     移除
                   </button>

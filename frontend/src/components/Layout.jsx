@@ -69,7 +69,7 @@ export default function Layout() {
         clearInterval(timer)
         setScanning(false)
         refresh()
-        // 广播扫描完成：镜像列表 / 版本对比页据此自动刷新数据
+        // 广播扫描完成：镜像页 / 详情页据此自动刷新数据
         window.dispatchEvent(new Event(SCAN_DONE_EVENT))
       } catch {
         /* 单次轮询失败忽略，下一轮重试 */

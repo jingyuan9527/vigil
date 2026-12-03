@@ -5,15 +5,8 @@ import ErrorState from './ErrorState'
 import ConfirmDialog from './ConfirmDialog'
 import Drawer from './Drawer'
 import { useToast } from './Toast'
-
-const INPUT_CLS =
-  'w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm text-zinc-900 outline-none transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100'
-
-const BTN_BASE =
-  'inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-medium transition-colors active:scale-95 disabled:cursor-not-allowed disabled:opacity-60'
-const BTN_PRIMARY = `${BTN_BASE} min-h-[44px] px-5 py-2.5 bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200`
-const BTN_SECONDARY = `${BTN_BASE} h-11 px-4 sm:h-9 sm:px-3.5 border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800`
-const BTN_DANGER = `${BTN_BASE} h-11 px-4 sm:h-9 sm:px-3.5 border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/30`
+import Icon from './Icon'
+import { INPUT_CLS, BTN_BASE, BTN_PRIMARY, BTN_SECONDARY, BTN_DANGER } from './ui'
 
 // 供 AI 助手填入的 MCP 端点（同源部署即当前站点 /mcp）
 const mcpEndpoint = () => `${window.location.origin}/mcp`
@@ -36,10 +29,7 @@ function CreatedKeyView({ name, apiKey, onDone }) {
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-3 rounded-xl bg-amber-50 px-3.5 py-3 dark:bg-amber-500/10">
-        <svg className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-        </svg>
+        <Icon name="bell" className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
         <div className="text-xs leading-relaxed text-amber-800 dark:text-amber-200">
           这是密钥<strong>唯一一次</strong>完整展示的机会，关闭后将无法再查看。请立即复制并保存到 AI 助手的配置中。
         </div>
@@ -143,9 +133,7 @@ export default function MCPKeyManager() {
           </div>
         </div>
         <button type="button" onClick={() => setDrawer({ mode: 'create' })} className={BTN_PRIMARY}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
+          <Icon name="plus" className="h-4 w-4" />
           生成密钥
         </button>
       </div>

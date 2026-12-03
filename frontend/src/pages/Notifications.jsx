@@ -7,6 +7,7 @@ import Pagination from '../components/Pagination'
 import ConfirmDialog from '../components/ConfirmDialog'
 import ErrorState from '../components/ErrorState'
 import { useToast } from '../components/Toast'
+import Icon from '../components/Icon'
 
 const PAGE_SIZE = 6 // 每组单页条数：调小让两组更容易都走分页，避免等高布局下数量悬殊的大片留白
 
@@ -31,11 +32,7 @@ const GROUPS = [
     title: '可选更新',
     desc: '仓库中出现更高的独立版本标签，可按需升级',
     match: (n) => n.type === 'new-tag',
-    icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="9" /><path d="M12 8v4" /><path d="M12 16h.01" />
-      </svg>
-    ),
+    icon: <Icon name="alert" size={16} />,
     iconCls: 'bg-blue-100 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300',
     countCls: 'bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
     rowAccent: 'bg-blue-500',
@@ -187,7 +184,7 @@ export default function Notifications() {
         setScanning(false)
         await load()
         refreshNotifs?.()
-        // 广播扫描完成：镜像列表 / 版本对比页据此自动刷新数据
+        // 广播扫描完成：镜像页 / 详情页据此自动刷新数据
         window.dispatchEvent(new Event(SCAN_DONE_EVENT))
       } catch {
         /* 单次轮询失败忽略，下一轮重试 */
@@ -273,9 +270,7 @@ export default function Notifications() {
       ) : !hasAny ? (
         <BentoCard className="py-10 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-500">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-            </svg>
+            <Icon name="bell" size={22} />
           </div>
           <p className="mt-4 text-sm font-medium text-zinc-600 dark:text-zinc-300">
             {unreadOnly ? '没有未读通知' : '暂无通知'}

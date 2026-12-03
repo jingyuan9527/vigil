@@ -6,6 +6,8 @@ import ConfirmDialog from './ConfirmDialog'
 import Drawer from './Drawer'
 import Switch from './Switch'
 import { useToast } from './Toast'
+import Icon from './Icon'
+import { INPUT_CLS, INPUT_ERR_CLS, BTN_BASE, BTN_PRIMARY, BTN_SECONDARY, BTN_DANGER } from './ui'
 
 // 各渠道类型的展示名与配置字段（保存时组装成 config 对象，与后端 provider 对齐）。
 // format 仅用于前端校验（url / 其余不校验）；hint 是字段级说明，errors 提示优先于 hint。
@@ -56,17 +58,6 @@ const CHANNEL_KINDS = {
 }
 
 const KIND_ORDER = ['dingtalk', 'wecom', 'feishu', 'telegram', 'webhook']
-
-const INPUT_CLS =
-  'w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm text-zinc-900 outline-none transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100'
-const INPUT_ERR_CLS = 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20'
-
-const BTN_BASE =
-  'inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-medium transition-colors active:scale-95 disabled:cursor-not-allowed disabled:opacity-60'
-// 移动端 44px 触控高度，桌面收紧到 36px（设计规范 §4.0）
-const BTN_SECONDARY = `${BTN_BASE} h-11 px-4 sm:h-9 sm:px-3.5 border border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800`
-const BTN_PRIMARY = `${BTN_BASE} min-h-[44px] px-5 py-2.5 bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200`
-const BTN_DANGER = `${BTN_BASE} h-11 px-4 sm:h-9 sm:px-3.5 border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/30`
 
 // 配置对象 → 表单字段字符串值（headers 等对象字段序化回文本）
 function configToFields(config, meta) {
@@ -159,11 +150,7 @@ function Field({ label, required, hint, error, children }) {
       <div className="mt-1.5">{children}</div>
       {error ? (
         <p className="mt-1.5 flex items-center gap-1.5 text-xs text-rose-500">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 8v4" />
-            <path d="M12 16h.01" />
-          </svg>
+          <Icon name="alert" size={13} strokeWidth={2.4} />
           {error}
         </p>
       ) : (
@@ -339,9 +326,7 @@ export default function ChannelManager() {
           </div>
         </div>
         <button type="button" onClick={openCreate} className={BTN_PRIMARY}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-4 w-4" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
+          <Icon name="plus" className="h-4 w-4" />
           添加渠道
         </button>
       </div>
@@ -355,10 +340,7 @@ export default function ChannelManager() {
       ) : channels.length === 0 ? (
         <div className="mt-5 rounded-2xl border border-dashed border-zinc-200 px-5 py-8 text-center dark:border-zinc-700">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-500">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-            </svg>
+            <Icon name="bell" size={22} />
           </div>
           <p className="mt-3 text-sm font-medium text-zinc-600 dark:text-zinc-300">尚未配置通知渠道</p>
           <p className="mx-auto mt-1 max-w-xs text-xs text-zinc-400 dark:text-zinc-500">

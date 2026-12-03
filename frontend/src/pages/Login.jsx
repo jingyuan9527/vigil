@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import Logo from '../components/Logo'
+import { INPUT_CLS, BTN_PRIMARY } from '../components/ui'
 
 export default function Login() {
   const { login } = useAuth()
@@ -64,7 +65,7 @@ export default function Login() {
               onChange={(e) => setUsername(e.target.value)}
               required
               autoFocus
-              className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm text-zinc-900 outline-none transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              className={INPUT_CLS}
               placeholder="请输入用户名"
             />
           </div>
@@ -76,7 +77,7 @@ export default function Login() {
               onChange={(e) => setPassword(e.target.value)}
               required
               minLength={setupRequired ? 6 : 1}
-              className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm text-zinc-900 outline-none transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              className={INPUT_CLS}
               placeholder={setupRequired ? '至少 6 位' : '请输入密码'}
             />
           </div>
@@ -88,7 +89,7 @@ export default function Login() {
           <button
             type="submit"
             disabled={loading || !username || !password}
-            className="w-full rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white transition-all hover:bg-zinc-700 hover:shadow-lg disabled:opacity-60 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+            className={`${BTN_PRIMARY} w-full`}
           >
             {loading ? '请稍候…' : setupRequired ? '创建管理员' : '登录'}
           </button>

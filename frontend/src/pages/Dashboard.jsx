@@ -6,6 +6,7 @@ import BentoCard from '../components/BentoCard'
 import StatusBadge from '../components/StatusBadge'
 import Spinner from '../components/Spinner'
 import ErrorState from '../components/ErrorState'
+import { BTN_SECONDARY } from '../components/ui'
 
 const POLL_INTERVAL_MS = 30_000 // 仪表盘轮询间隔（与最小扫描间隔对齐）
 
@@ -94,7 +95,7 @@ export default function Dashboard() {
               {stats.total === 0 ? (
                 <button
                   onClick={() => navigate('/images')}
-                  className="inline-flex items-center rounded-xl bg-white px-4 py-2 text-sm font-medium text-blue-700 transition-colors hover:bg-white/90 active:scale-95"
+                  className="inline-flex h-11 items-center justify-center rounded-xl bg-white px-4 text-sm font-medium text-blue-700 transition-colors hover:bg-white/90 active:scale-95 sm:h-9"
                 >
                   去添加第一个镜像
                 </button>
@@ -181,7 +182,7 @@ export default function Dashboard() {
             <Row k="扫描状态" v={scanStatusLabel(stats.last_scan_status)} />
             <Row k="镜像总数" v={`${stats.total} 个`} />
           </div>
-          <button onClick={() => navigate('/images')} className="mt-4 w-full rounded-xl border border-zinc-200 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800">
+          <button onClick={() => navigate('/images')} className={`${BTN_SECONDARY} mt-4 w-full`}>
             管理镜像
           </button>
         </BentoCard>

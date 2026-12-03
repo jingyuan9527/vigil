@@ -8,9 +8,7 @@ import StatusBadge from '../components/StatusBadge'
 import Switch from '../components/Switch'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { useToast } from '../components/Toast'
-
-const INPUT_CLS =
-  'rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 outline-none transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100'
+import { INPUT_CLS, BTN_SECONDARY, BTN_PRIMARY } from '../components/ui'
 
 const STATE_LABELS = {
   running: '运行中',
@@ -178,13 +176,13 @@ export default function Containers() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="搜索容器名或镜像"
-            className={`${INPUT_CLS} w-full sm:w-56`}
+            className={`${INPUT_CLS} sm:w-56`}
             aria-label="搜索容器"
           />
           <button
             type="button"
             onClick={() => load(!dirty)}
-            className="h-10 rounded-xl border border-zinc-200 px-3 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-50 active:scale-95 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className={BTN_SECONDARY}
           >
             刷新
           </button>
@@ -192,7 +190,7 @@ export default function Containers() {
             type="button"
             onClick={save}
             disabled={saving || !dirty}
-            className="h-10 rounded-xl bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50 active:scale-95 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+            className={BTN_PRIMARY}
           >
             {saving ? '保存中…' : '保存配置'}
           </button>

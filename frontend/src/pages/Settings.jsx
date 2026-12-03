@@ -7,6 +7,8 @@ import Switch from '../components/Switch'
 import ChannelManager from '../components/ChannelManager'
 import MCPKeyManager from '../components/MCPKeyManager'
 import { useToast } from '../components/Toast'
+import Icon from '../components/Icon'
+import { FIELD_BASE, INPUT_CLS, INPUT_ERR_CLS } from '../components/ui'
 
 // 间隔单位与秒数的换算（展示层概念，落库仍是秒）
 const INTERVAL_UNITS = [
@@ -78,11 +80,6 @@ function TimeSelect({ value, onChange }) {
     </div>
   )
 }
-
-const FIELD_BASE =
-  'rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm text-zinc-900 outline-none transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100'
-const INPUT_CLS = `w-full ${FIELD_BASE}`
-const INPUT_ERR_CLS = 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20'
 
 const SCAN_KEYS = ['scan_mode', 'scan_daily_time', 'scan_interval']
 const DEMO_KEYS = ['disable_default_watch']
@@ -313,7 +310,7 @@ export default function Settings() {
                       )}
                       {planError && (
                         <p className="mt-2 flex items-center gap-1.5 text-xs text-rose-500">
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v4" /><path d="M12 16h.01" /></svg>
+                          <Icon name="alert" size={13} strokeWidth={2.4} />
                           {planError}
                         </p>
                       )}
@@ -350,7 +347,7 @@ export default function Settings() {
                       <input type="text" placeholder="如 mirror.example.com 或 localhost:5000" aria-label="注册表镜像主机" aria-invalid={!!mirrorError} value={form.registry_mirror ?? ''} onChange={(e) => { update({ registry_mirror: e.target.value }); if (mirrorError) setMirrorError('') }} className={`mt-3 ${INPUT_CLS} ${mirrorError ? INPUT_ERR_CLS : ''}`} />
                       {mirrorError && (
                         <p className="mt-1.5 flex items-center gap-1.5 text-xs text-rose-500">
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v4" /><path d="M12 16h.01" /></svg>
+                          <Icon name="alert" size={13} strokeWidth={2.4} />
                           {mirrorError}
                         </p>
                       )}
