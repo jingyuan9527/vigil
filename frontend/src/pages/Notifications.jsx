@@ -9,7 +9,7 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import ErrorState from '../components/ErrorState'
 import { useToast } from '../components/Toast'
 import Icon from '../components/Icon'
-import { ICON_BTN } from '../components/ui'
+import { BTN_DANGER_TEXT, BTN_SOLID, ICON_BTN } from '../components/ui'
 
 const PAGE_SIZE = 10 // 每组单页条数：高密度列表，一屏看更多
 
@@ -118,8 +118,8 @@ export default function Notifications() {
       )
       refreshNotifs?.()
       dashboardRefresh?.()
-    } catch {
-      toast('error', '标记失败，请重试')
+    } catch (e) {
+      toast('error', e?.message || '标记已读失败，请刷新后重试')
     }
   }
 
@@ -134,8 +134,8 @@ export default function Notifications() {
       refreshNotifs?.()
       dashboardRefresh?.()
       toast('success', '已将全部通知标记为已读')
-    } catch {
-      toast('error', '操作失败，请重试')
+    } catch (e) {
+      toast('error', e?.message || '全部标记已读失败，请刷新后重试')
     }
   }
 
@@ -146,9 +146,9 @@ export default function Notifications() {
       setItems((prev) => prev.filter((n) => !n.read))
       setConfirmClear(false)
       toast('success', '已清空已读通知')
-    } catch {
+    } catch (e) {
       setConfirmClear(false)
-      toast('error', '清空失败，请重试')
+      toast('error', e?.message || '清空已读失败，请稍后重试')
     }
   }
 
@@ -160,8 +160,8 @@ export default function Notifications() {
       await api.scanNow(true)
       toast('success', '已触发强制重新扫描，版本差异将逐一补报，结果稍后自动刷新')
       refreshNotifs?.() // 立刻让顶栏进入 running 态
-    } catch {
-      toast('error', '触发扫描失败，请重试')
+    } catch (e) {
+      toast('error', e?.message || '触发扫描失败，请确认当前没有扫描正在进行')
       setScanning(false)
       return
     }
@@ -205,7 +205,7 @@ export default function Notifications() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden">
+    <div className="flex flex-col gap-3">
       <PageHeader
         title="通知"
         description="按优先级分组的镜像更新提醒。"
@@ -213,13 +213,13 @@ export default function Notifications() {
           <>
             <button
               onClick={() => setUnreadOnly((v) => !v)}
-              className={`${ICON_BTN} ${unreadOnly ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900' : ''}`}
+              className={unreadOnly ? BTN_SOLID : ICON_BTN}
             >
               {unreadOnly ? '仅看未读' : '显示全部'}
             </button>
             <button onClick={markAll} disabled={unread === 0} className={ICON_BTN}>全部已读</button>
-            <button onClick={() => setConfirmClear(true)} disabled={readCount === 0} className={`${ICON_BTN} border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-400`}>清空已读</button>
-            <button onClick={() => setConfirmRescan(true)} disabled={scanning} className={`${ICON_BTN} bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900`}>
+            <button onClick={() => setConfirmClear(true)} disabled={readCount === 0} className={BTN_DANGER_TEXT}>清空已读</button>
+            <button onClick={() => setConfirmRescan(true)} disabled={scanning} className={BTN_SOLID}>
               {scanning ? '扫描中…' : '重新扫描'}
             </button>
           </>
@@ -239,17 +239,17 @@ export default function Notifications() {
             <span className={`text-base font-semibold tabular-nums ${s.num}`}>{s.v}</span>
           </div>
         ))}
-        <span className="ml-auto text-xs text-zinc-400 dark:text-zinc-500">共 {items.length} 条 · 点击组头可折叠</span>
+        <span className="ml-auto text-xs text-zinc-500 dark:text-zinc-400">共 {items.length} 条 · 点击组头可折叠</span>
       </BentoCard>
 
       {/* 分组列表：宽屏左右两列（高优先级在左），各组独立折叠 + 分页 */}
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pr-1">
+      <div ref={listRef} className="min-w-0">
       {loading ? (
         <Spinner label="加载通知…" />
       ) : loadError ? (
         <ErrorState message="通知加载失败" onRetry={() => load()} />
       ) : !hasAny ? (
-        <div className="rounded-xl border border-zinc-200 px-3 py-6 text-center text-sm text-zinc-400 dark:border-zinc-800 dark:text-zinc-500">
+        <div className="rounded-xl border border-zinc-200 px-3 py-6 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
           {unreadOnly ? '没有未读通知' : '暂无通知 — 镜像远端摘要变化时会在这里生成提醒'}
         </div>
       ) : (
@@ -282,7 +282,7 @@ export default function Notifications() {
       )}
       {loadingMore && (
         <div className="flex justify-center shrink-0">
-          <span className="text-xs text-zinc-400 animate-pulse">加载中…</span>
+          <span className="text-xs text-zinc-500 dark:text-zinc-400 animate-pulse">加载中…</span>
         </div>
       )}
       </div>
@@ -334,11 +334,11 @@ function NotifGroup({ group, page, collapsed, onToggle, onPage, onMarkRead }) {
             <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{group.title}</span>
             <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${group.countCls}`}>{total}</span>
           </div>
-          <p className="mt-0.5 truncate text-xs text-zinc-400 dark:text-zinc-500">{group.desc}</p>
+          <p className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400">{group.desc}</p>
         </div>
         <svg
           width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-          className={`shrink-0 text-zinc-400 transition-transform duration-200 ${collapsed ? '' : 'rotate-180'}`}
+          className={`shrink-0 text-zinc-500 dark:text-zinc-400 transition-transform duration-200 ${collapsed ? '' : 'rotate-180'}`}
         >
           <path d="m6 9 6 6 6-6" />
         </svg>
@@ -346,7 +346,7 @@ function NotifGroup({ group, page, collapsed, onToggle, onPage, onMarkRead }) {
 
       {!collapsed && (
         total === 0 ? (
-          <div className="flex flex-1 items-center justify-center border-t border-zinc-100 px-4 py-6 text-center text-sm text-zinc-400 md:px-5 dark:border-zinc-800 dark:text-zinc-500">
+          <div className="flex flex-1 items-center justify-center border-t border-zinc-100 px-4 py-6 text-center text-sm text-zinc-500 md:px-5 dark:border-zinc-800 dark:text-zinc-400">
             本组暂无通知
           </div>
         ) : (
@@ -362,7 +362,7 @@ function NotifGroup({ group, page, collapsed, onToggle, onPage, onMarkRead }) {
                         {n.read && (
                           <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">已读</span>
                         )}
-                        <span className="text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">{fmtShort(n.created_at)}</span>
+                        <span className="text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">{fmtShort(n.created_at)}</span>
                       </span>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs text-zinc-500 dark:text-zinc-400">
@@ -404,7 +404,7 @@ function NotifGroup({ group, page, collapsed, onToggle, onPage, onMarkRead }) {
               {total > PAGE_SIZE ? (
                 <Pagination page={cur} total={total} pageSize={PAGE_SIZE} onChange={onPage} />
               ) : (
-                <p className="flex h-10 items-center justify-center text-xs text-zinc-400 dark:text-zinc-500">
+                <p className="flex h-10 items-center justify-center text-xs text-zinc-500 dark:text-zinc-400">
                   共 {total} 条 · 单页展示
                 </p>
               )}

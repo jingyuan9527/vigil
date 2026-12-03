@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, fmtTime, fmtShort, modeLabel, shortDigest, SCAN_DONE_EVENT } from '../api/client'
+import { api, fmtShort, modeLabel, shortDigest, SCAN_DONE_EVENT } from '../api/client'
 import PageHeader from '../components/PageHeader'
 import StatusBadge from '../components/StatusBadge'
 import Spinner from '../components/Spinner'
@@ -8,7 +8,7 @@ import Pagination from '../components/Pagination'
 import ConfirmDialog from '../components/ConfirmDialog'
 import ErrorState from '../components/ErrorState'
 import { useToast } from '../components/Toast'
-import { DENSE_ROW, ICON_BTN, STATUS_ORDER } from '../components/ui'
+import { BTN_SUCCESS_TEXT, DENSE_ROW, ICON_BTN, STATUS_ORDER } from '../components/ui'
 
 const OVERVIEW = [
   { label: '有更新', key: 'update-available', dot: 'bg-amber-500' },
@@ -91,8 +91,8 @@ export default function Images() {
       setNewRef('')
       await load()
       toast('success', `已添加镜像：${newRef.trim()}`)
-    } catch {
-      toast('error', '添加失败，请确认引用格式（如 nginx:latest）')
+    } catch (e) {
+      toast('error', e?.message || '添加失败，请确认引用格式（如 nginx:latest）')
     } finally {
       setAdding(false)
     }
@@ -104,9 +104,9 @@ export default function Images() {
       setConfirmId(null)
       await load()
       toast('success', '已移除该镜像')
-    } catch {
+    } catch (e) {
       setConfirmId(null)
-      toast('error', '移除失败，请重试')
+      toast('error', e?.message || '移除失败，请检查该镜像是否仍被容器使用')
     }
   }
 
@@ -126,8 +126,8 @@ export default function Images() {
       await api.setMode(img.id, mode)
       await load()
       toast('success', '检测模式已更新，下次扫描生效')
-    } catch {
-      toast('error', '更新失败，请重试')
+    } catch (e) {
+      toast('error', e?.message || '检测模式更新失败，请稍后重试')
     }
   }
 
@@ -135,7 +135,7 @@ export default function Images() {
   const confirmImg = images.find((i) => i.id === confirmId)
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden">
+    <div className="flex flex-col gap-3">
       <PageHeader
         title="镜像"
         description="状态筛选、检测模式与忽略设置；有更新的排在前。"
@@ -148,7 +148,7 @@ export default function Images() {
               aria-label="添加镜像引用"
               className="w-32 rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs outline-none focus:border-blue-500 sm:w-48 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
             />
-            <button disabled={adding} className="h-8 rounded-lg bg-zinc-900 px-2.5 text-xs font-medium text-white disabled:opacity-60 dark:bg-white dark:text-zinc-900">
+            <button disabled={adding} className="h-11 rounded-lg bg-zinc-900 px-2.5 text-xs font-medium text-white disabled:opacity-60 dark:bg-white dark:text-zinc-900 sm:h-8">
               {adding ? '…' : '添加'}
             </button>
           </form>
@@ -156,7 +156,7 @@ export default function Images() {
       />
 
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900">
-        <span className="text-[11px] text-zinc-400 dark:text-zinc-500">状态筛选</span>
+        <span className="text-[11px] text-zinc-500 dark:text-zinc-400">状态筛选</span>
         {OVERVIEW.map((s) => {
           const v = s.count ? s.count(images) : images.filter((i) => i.status === s.key).length
           if (v === 0 && filter !== s.key) return null
@@ -186,17 +186,17 @@ export default function Images() {
         )}
       </div>
 
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+      <div ref={listRef} className="min-w-0">
         {loading && images.length === 0 ? (
           <Spinner label="加载镜像…" />
         ) : loadError ? (
           <ErrorState message="镜像列表加载失败" onRetry={load} />
         ) : images.length === 0 ? (
-          <div className="rounded-xl border border-zinc-200 px-3 py-8 text-center text-sm text-zinc-400 dark:border-zinc-800 dark:text-zinc-500">
+          <div className="rounded-xl border border-zinc-200 px-3 py-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
             尚未添加镜像。用右上角输入框添加引用，如 nginx:latest。
           </div>
         ) : filtered.length === 0 ? (
-          <div className="rounded-xl border border-zinc-200 px-3 py-8 text-center text-sm text-zinc-400 dark:border-zinc-800 dark:text-zinc-500">
+          <div className="rounded-xl border border-zinc-200 px-3 py-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
             没有匹配的镜像。调整筛选或搜索词后再试。
           </div>
         ) : (
@@ -211,15 +211,19 @@ export default function Images() {
                         <span className="truncate text-sm font-medium text-zinc-800 dark:text-zinc-100" title={img.reference}>{img.reference}</span>
                         {img.ignored && <span className="shrink-0 rounded bg-zinc-100 px-1 text-[10px] text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">忽略</span>}
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                         <span>{img.source === 'docker' ? 'Docker' : img.source === 'default' ? '演示' : '手动'}</span>
                         <span>·</span>
-                        <span title={img.last_check ? fmtTime(img.last_check) : undefined}>{img.last_check ? fmtShort(img.last_check) : '未扫描'}</span>
+                        <span>{img.last_check ? `扫描于 ${fmtShort(img.last_check)}` : '未扫描'}</span>
+                      </div>
+                      {/* 窄屏直接显示摘要；宽屏由右侧独立列承载，避免信息只藏在 title 里 */}
+                      <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400 lg:hidden">
+                        本 {shortDigest(img.local_digest)} → 远 {shortDigest(img.remote_digest)}
                       </div>
                     </div>
                   </div>
 
-                  <div className="hidden w-48 shrink-0 flex-col gap-0.5 font-mono text-[11px] text-zinc-400 dark:text-zinc-500 lg:flex">
+                  <div className="hidden w-48 shrink-0 flex-col gap-0.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400 lg:flex">
                     <span title={img.local_digest}>本 {shortDigest(img.local_digest)}</span>
                     <span title={img.remote_digest}>远 {shortDigest(img.remote_digest)}</span>
                   </div>
@@ -242,7 +246,7 @@ export default function Images() {
                     <button
                       onClick={() => onToggleIgnore(img)}
                       title={img.ignored ? '恢复检测' : '忽略后跳过全部检测'}
-                      className={`${ICON_BTN} ${img.ignored ? 'border-emerald-300 text-emerald-600 dark:border-emerald-700 dark:text-emerald-400' : ''}`}
+                      className={img.ignored ? BTN_SUCCESS_TEXT : ICON_BTN}
                     >
                       {img.ignored ? '恢复' : '忽略'}
                     </button>

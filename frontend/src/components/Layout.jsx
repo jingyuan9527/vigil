@@ -5,6 +5,7 @@ import { useTheme } from '../context/ThemeContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from './Toast'
 import Logo from './Logo'
+import Drawer from './Drawer'
 
 const nav = [
   { to: '/', label: '仪表盘', icon: GridIcon, end: true },
@@ -23,6 +24,7 @@ export default function Layout() {
   const [scanning, setScanning] = useState(false)
   const [lastScan, setLastScan] = useState(null)
   const [version, setVersion] = useState('')
+  const [helpOpen, setHelpOpen] = useState(false)
 
   const refresh = async () => {
     // 版本号独立于通知/扫描：health 不可用时只隐藏版本，不影响顶栏其余数据。
@@ -103,7 +105,7 @@ export default function Layout() {
           <Logo className="h-9 w-9 shadow-bento" />
           <div>
             <div className="text-base font-bold leading-tight">Vigil</div>
-            <div className="text-xs text-zinc-400 dark:text-zinc-500">Docker 镜像监控</div>
+            <div className="text-xs text-zinc-500 dark:text-zinc-400">Docker 镜像监控</div>
           </div>
         </div>
 
@@ -133,6 +135,13 @@ export default function Layout() {
         </nav>
 
         <button
+          onClick={() => setHelpOpen(true)}
+          className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-zinc-500 transition-colors hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+        >
+          <HelpIcon />
+          使用说明
+        </button>
+        <button
           onClick={toggle}
           className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-zinc-500 transition-colors hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
         >
@@ -155,15 +164,22 @@ export default function Layout() {
           <div className="leading-tight">
             <div className="flex items-center gap-1.5 text-sm font-bold">
               Vigil
-              {version && <span className="font-mono text-[10px] font-normal text-zinc-400 dark:text-zinc-500">{version}</span>}
+              {version && <span className="font-mono text-[10px] font-normal text-zinc-500 dark:text-zinc-400">{version}</span>}
             </div>
-            <div className="text-[10px] text-zinc-400 dark:text-zinc-500" title={scanFull}>
+            <div className="text-[10px] text-zinc-500 dark:text-zinc-400" title={scanFull}>
               最近扫描 {lastScan ? fmtTime(lastScan.started_at) : '暂无'}
               {lastScan?.status === 'done' && lastScan.updates_found > 0 ? ` · ${lastScan.updates_found} 更新` : ''}
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setHelpOpen(true)}
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-zinc-500 transition-colors hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+            aria-label="使用说明"
+          >
+            <HelpIcon />
+          </button>
           <button
             onClick={onScan}
             disabled={scanning}
@@ -190,11 +206,11 @@ export default function Layout() {
       </header>
 
       {/* 主内容 */}
-      <main className="min-h-0 flex-1 overflow-hidden px-3 py-3 pb-20 md:px-4 lg:px-5 lg:py-4 lg:pb-4">
-        <div className="mx-auto flex h-full min-h-0 max-w-[1440px] flex-col">
+      <main className="min-h-0 flex-1 overflow-y-auto px-3 pb-20 pt-3 md:px-4 lg:px-5 lg:pb-4 lg:pt-4">
+        <div className="mx-auto flex min-h-full max-w-[1440px] flex-col">
           {/* 桌面：最近扫描 + 扫描/主题（移动端已在顶栏） */}
           <div className="mb-4 hidden shrink-0 items-center justify-between gap-3 rounded-2xl border border-zinc-100 bg-white px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-900 lg:flex">
-            <div className="flex min-w-0 items-center gap-2 text-xs text-zinc-400 dark:text-zinc-500" title={scanFull}>
+            <div className="flex min-w-0 items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400" title={scanFull}>
               <span
                 className={`h-1.5 w-1.5 shrink-0 rounded-full ${lastScan?.status !== 'done' ? 'bg-zinc-300 dark:bg-zinc-600' : lastScan.updates_found > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`}
                 aria-hidden="true"
@@ -204,7 +220,7 @@ export default function Layout() {
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-3">
-              {version && <span className="font-mono text-[10px] text-zinc-400 dark:text-zinc-500" title="当前版本">{version}</span>}
+              {version && <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400" title="当前版本">{version}</span>}
               <button
                 onClick={onScan}
                 disabled={scanning}
@@ -216,7 +232,7 @@ export default function Layout() {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-hidden">
+          <div className="min-h-0 flex-1">
             <Outlet context={{ refreshNotifs: refresh, navigate, dashboardRefresh: useAuth().dashboardRefresh }} />
           </div>
         </div>
@@ -233,7 +249,7 @@ export default function Layout() {
               `group relative flex flex-1 flex-col items-center justify-center gap-1 py-2 min-h-[56px] text-[11px] font-medium transition-colors ${
                 isActive
                   ? 'bg-blue-50/80 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400'
-                  : 'text-zinc-400 hover:bg-zinc-50 dark:text-zinc-500 dark:hover:bg-zinc-800/60'
+                  : 'text-zinc-500 hover:bg-zinc-50 dark:text-zinc-400 dark:hover:bg-zinc-800/60'
               }`
             }
           >
@@ -249,6 +265,46 @@ export default function Layout() {
           </NavLink>
         ))}
       </nav>
+
+      <Drawer
+        open={helpOpen}
+        title="使用说明"
+        description="按任务查看核心操作；关闭后回到当前页面。"
+        onClose={() => setHelpOpen(false)}
+      >
+        <dl className="space-y-4 text-sm">
+          <div>
+            <dt className="font-medium text-zinc-900 dark:text-zinc-100">扫描与通知</dt>
+            <dd className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              按设置的计划定时检查镜像远端摘要，也可随时点顶栏「立即扫描」。摘要变化会生成更新通知；标为已读不会删除记录，「清空已读」用于归档。
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-zinc-900 dark:text-zinc-100">镜像</dt>
+            <dd className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              搜索或按状态筛选镜像，可设置检测模式、忽略某个镜像。点进详情可对比本地与远端摘要，并查看版本时间线。
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-zinc-900 dark:text-zinc-100">容器更新</dt>
+            <dd className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              勾选容器后可设为「仅通知」或「自动更新」；不勾选也能点「立即更新」手动重建。自动更新会停止旧容器并用原配置重建，期间服务短暂中断，失败自动回滚。
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-zinc-900 dark:text-zinc-100">快捷键</dt>
+            <dd className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              容器页按 <kbd className="rounded border border-zinc-200 px-1 font-mono text-[10px] dark:border-zinc-700">/</kbd> 聚焦搜索，按 <kbd className="rounded border border-zinc-200 px-1 font-mono text-[10px] dark:border-zinc-700">Esc</kbd> 清空搜索。
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-zinc-900 dark:text-zinc-100">安全边界</dt>
+            <dd className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              Vigil 需要挂载 Docker socket，其权限等价于宿主机 root。请仅在内网可信环境运行，不要把管理端直接暴露到公网。
+            </dd>
+          </div>
+        </dl>
+      </Drawer>
     </div>
   )
 }
@@ -319,6 +375,15 @@ function LogoutIcon() {
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
       <polyline points="16 17 21 12 16 7" />
       <line x1="21" y1="12" x2="9" y2="12" />
+    </svg>
+  )
+}
+function HelpIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9a2.5 2.5 0 0 1 4.5 1.5c0 1.5-2 2-2 3.5" />
+      <path d="M12 17h.01" />
     </svg>
   )
 }

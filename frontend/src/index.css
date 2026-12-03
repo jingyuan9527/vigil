@@ -2,13 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --bento-grid-primary: #18181b;
-  --bento-grid-secondary: #fafafa;
-  --bento-grid-accent: #3b82f6;
-  --bento-grid-glow: rgba(24, 24, 27, 0.3);
-}
-
 html,
 body,
 #root {

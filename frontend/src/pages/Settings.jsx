@@ -57,7 +57,7 @@ function TimeSelect({ value, onChange }) {
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3">
       <div className="inline-flex items-center gap-0.5 rounded-xl border border-zinc-200 bg-zinc-50 py-1.5 pl-2.5 pr-1.5 dark:border-zinc-700 dark:bg-zinc-800">
-        <svg className="mr-0.5 h-4 w-4 shrink-0 text-zinc-400 dark:text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <svg className="mr-0.5 h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
         </svg>
         <select aria-label="小时" value={t.hour} onChange={(e) => pick('hour', Number(e.target.value))} className="w-14 cursor-pointer bg-transparent py-1 text-center text-sm font-medium text-zinc-900 outline-none dark:text-zinc-100">
@@ -69,14 +69,14 @@ function TimeSelect({ value, onChange }) {
             </optgroup>
           ))}
         </select>
-        <span className="select-none pb-0.5 text-sm font-semibold text-zinc-400 dark:text-zinc-500">:</span>
+        <span className="select-none pb-0.5 text-sm font-semibold text-zinc-500 dark:text-zinc-400">:</span>
         <select aria-label="分钟" value={t.minute} onChange={(e) => pick('minute', Number(e.target.value))} className="w-14 cursor-pointer bg-transparent py-1 text-center text-sm font-medium text-zinc-900 outline-none dark:text-zinc-100">
           {Array.from({ length: 60 }, (_, i) => (
             <option key={i} value={i}>{pad2(i)}</option>
           ))}
         </select>
       </div>
-      <span className="text-xs text-zinc-400 dark:text-zinc-500">每天在该时刻扫描一次（服务器本地时区）</span>
+      <span className="text-xs text-zinc-500 dark:text-zinc-400">每天在该时刻扫描一次（服务器本地时区）</span>
     </div>
   )
 }
@@ -130,7 +130,7 @@ function Row({ title, desc, children, changed, dirtyKeys }) {
           <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{title}</span>
           {changed(dirtyKeys) && <DirtyPill />}
         </div>
-        {desc && <div className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">{desc}</div>}
+        {desc && <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">{desc}</div>}
       </div>
       {children}
     </div>
@@ -218,8 +218,8 @@ export default function Settings() {
       setSaved(s)
       syncDraft(s.scan_interval)
       toast('success', '设置已保存，扫描计划立即生效')
-    } catch {
-      toast('error', '保存失败，请稍后重试')
+    } catch (e) {
+      toast('error', e?.message || '保存失败，请检查填写内容后重试')
     } finally {
       setSaving(false)
     }
@@ -242,11 +242,11 @@ export default function Settings() {
   if (!form) return <ErrorState message="设置加载失败" onRetry={loadSettings} />
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden">
+    <div className="flex flex-col gap-3">
       <PageHeader title="设置" description="按分类管理运行参数，改动点击「保存设置」后持久化。" />
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex h-full flex-col lg:flex-row">
+      <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-col lg:flex-row">
           {/* 左侧分组导航 */}
           <nav className="shrink-0 border-b border-zinc-100 lg:w-56 lg:border-b-0 lg:border-r dark:border-zinc-800">
             <div className="flex gap-1 overflow-x-auto p-2 lg:flex-col lg:gap-1.5 lg:p-3">
@@ -263,7 +263,7 @@ export default function Settings() {
                         : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-200'
                     }`}
                   >
-                    <span className={isActive ? 'text-blue-600 dark:text-blue-400' : 'text-zinc-400 dark:text-zinc-500'}><GroupIcon name={g.key} /></span>
+                    <span className={isActive ? 'text-blue-600 dark:text-blue-400' : 'text-zinc-500 dark:text-zinc-400'}><GroupIcon name={g.key} /></span>
                     <span className="whitespace-nowrap">
                       {g.label}
                       {groupDirty[g.key] && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-500 align-middle" />}
@@ -275,8 +275,8 @@ export default function Settings() {
           </nav>
 
           {/* 右侧面板 */}
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <form onSubmit={onSave} className="flex min-h-full flex-col">
+          <div className="min-w-0 flex-1">
+            <form onSubmit={onSave} className="flex flex-col">
               <div className="flex-1 space-y-2 p-3 lg:p-4">
                 {active === 'scan' && (
                   <>
@@ -300,7 +300,7 @@ export default function Settings() {
                           <select aria-label="间隔单位" value={intervalDraft.unit} onChange={(e) => { const u = Number(e.target.value); const total = intervalDraft.v * intervalDraft.unit; const v = Math.round(total / u); setIntervalDraft({ v, unit: u }); update({ scan_interval: v * u }); if (planError) setPlanError('') }} className={`${FIELD_BASE} w-32 cursor-pointer`}>
                             {INTERVAL_UNITS.map((u) => (<option key={u.sec} value={u.sec}>{u.label}</option>))}
                           </select>
-                          <span className="text-xs text-zinc-400 dark:text-zinc-500">设为 0 关闭自动扫描；启用时最小 30 秒</span>
+                          <span className="text-xs text-zinc-500 dark:text-zinc-400">设为 0 关闭自动扫描；启用时最小 30 秒</span>
                         </div>
                       )}
                       {planError && (
@@ -323,7 +323,7 @@ export default function Settings() {
                     <Row title="清理旧镜像" desc="容器重建成功后删除被替换的旧镜像；仍被其它 tag 引用的镜像会保留。" changed={changed} dirtyKeys={CLEANUP_KEYS}>
                       <Switch checked={form.auto_update_cleanup} onChange={(v) => update({ auto_update_cleanup: v })} label="切换旧镜像清理" />
                     </Row>
-                    <p className="text-xs text-zinc-400 dark:text-zinc-500">目标容器在「容器」页勾选；检测与重建复用上方扫描计划。</p>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">目标容器在「容器」页勾选；检测与重建复用上方扫描计划。</p>
                   </>
                 )}
 
@@ -338,7 +338,7 @@ export default function Settings() {
                         <span className="font-medium text-zinc-900 dark:text-zinc-100">注册表镜像主机</span>
                         {changed(REGISTRY_MIRROR_KEYS) && <DirtyPill />}
                       </div>
-                      <div className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">非空时所有请求改发往该主机（用于私有仓库或加速镜像）；留空不使用镜像。</div>
+                      <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">非空时所有请求改发往该主机（用于私有仓库或加速镜像）；留空不使用镜像。</div>
                       <input type="text" placeholder="如 mirror.example.com 或 localhost:5000" aria-label="注册表镜像主机" aria-invalid={!!mirrorError} value={form.registry_mirror ?? ''} onChange={(e) => { update({ registry_mirror: e.target.value }); if (mirrorError) setMirrorError('') }} className={`mt-3 ${INPUT_CLS} ${mirrorError ? INPUT_ERR_CLS : ''}`} />
                       {mirrorError && (
                         <p className="mt-1.5 flex items-center gap-1.5 text-xs text-rose-500">
@@ -346,7 +346,7 @@ export default function Settings() {
                           {mirrorError}
                         </p>
                       )}
-                      <div className="mt-3 space-y-1 text-xs text-zinc-400 dark:text-zinc-500">
+                      <div className="mt-3 space-y-1 text-xs text-zinc-500 dark:text-zinc-400">
                         <p>· Docker Hub 加速：填写镜像代理域名</p>
                         <p>· 私有仓库：填写 registry 主机名（如 harbor.example.com）</p>
                       </div>
@@ -357,7 +357,7 @@ export default function Settings() {
                 {active === 'channels' && (
                   <>
                     <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">通知渠道</div>
-                    <p className="text-xs text-zinc-400 dark:text-zinc-500">镜像更新时并行推送到所有已启用的渠道，改动随保存即时生效。</p>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">镜像更新时并行推送到所有已启用的渠道，改动随保存即时生效。</p>
                     <ChannelManager />
                   </>
                 )}
@@ -365,7 +365,7 @@ export default function Settings() {
                 {active === 'mcp' && (
                   <>
                     <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">MCP 接入</div>
-                    <p className="text-xs text-zinc-400 dark:text-zinc-500">生成 API Key 供 Claude Desktop、CodeBuddy 等 AI 助手通过 MCP 访问 Vigil。</p>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">生成 API Key 供 Claude Desktop、CodeBuddy 等 AI 助手通过 MCP 访问 Vigil。</p>
                     <MCPKeyManager />
                   </>
                 )}
@@ -380,7 +380,7 @@ export default function Settings() {
                   {dirty && (
                     <button type="button" onClick={discard} disabled={saving} className="inline-flex h-11 items-center justify-center rounded-xl border border-zinc-200 px-4 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-60 active:scale-95 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800">放弃更改</button>
                   )}
-                  <span className={`text-sm ${dirty ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-zinc-400 dark:text-zinc-500'} sm:ml-auto`}>
+                  <span className={`text-sm ${dirty ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-zinc-500 dark:text-zinc-400'} sm:ml-auto`}>
                     {dirty ? '有未保存的更改' : '所有更改已保存'}
                   </span>
                 </div>
