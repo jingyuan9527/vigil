@@ -319,8 +319,8 @@ export default function Settings() {
                       )}
                     </BentoCard>
 
-                    <Row title="演示监控列表" desc="关闭内置 nginx / redis / postgres 等演示镜像" changed={changed} dirtyKeys={DEMO_KEYS}>
-                      <Switch checked={form.disable_default_watch} onChange={(v) => update({ disable_default_watch: v })} label="切换演示监控列表" />
+                    <Row title="演示镜像列表" desc="关闭内置 nginx / redis / postgres 等演示镜像" changed={changed} dirtyKeys={DEMO_KEYS}>
+                      <Switch checked={form.disable_default_watch} onChange={(v) => update({ disable_default_watch: v })} label="切换演示镜像列表" />
                     </Row>
                   </>
                 )}
@@ -331,7 +331,7 @@ export default function Settings() {
                     <Row title="清理旧镜像" desc="容器重建成功后删除被替换的旧镜像；仍被其它 tag 引用的镜像会保留。" changed={changed} dirtyKeys={CLEANUP_KEYS}>
                       <Switch checked={form.auto_update_cleanup} onChange={(v) => update({ auto_update_cleanup: v })} label="切换旧镜像清理" />
                     </Row>
-                    <p className="text-xs text-zinc-400 dark:text-zinc-500">目标容器在「监控」页勾选；检测与重建复用上方扫描计划。</p>
+                    <p className="text-xs text-zinc-400 dark:text-zinc-500">目标容器在「容器」页勾选；检测与重建复用上方扫描计划。</p>
                   </>
                 )}
 

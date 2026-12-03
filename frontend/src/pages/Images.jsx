@@ -105,7 +105,7 @@ export default function Images() {
       await api.addImage(newRef.trim())
       setNewRef('')
       await load()
-      toast('success', `已添加监控：${newRef.trim()}`)
+      toast('success', `已添加镜像：${newRef.trim()}`)
     } catch {
       toast('error', '添加失败，请确认引用格式（如 nginx:latest）')
     } finally {
@@ -158,14 +158,14 @@ export default function Images() {
       <div className="shrink-0">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 md:text-3xl">镜像列表</h1>
-          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">所有被监控的镜像引用及其版本状态，有更新的排在前。</p>
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 md:text-3xl">镜像</h1>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">添加、移除、忽略镜像，并管理检测模式；有更新的排在前。</p>
         </div>
         <form onSubmit={onAdd} className="flex min-w-0 items-center gap-2.5">
           <input
             value={newRef}
             onChange={(e) => setNewRef(e.target.value)}
-            placeholder="新增监控，如 redis:7"
+            placeholder="添加镜像引用，如 redis:7"
             className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm outline-none transition-all focus:border-bento-accent focus:ring-2 focus:ring-blue-500/20 sm:w-56 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
           />
           <button disabled={adding} className="shrink-0 rounded-xl bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:opacity-60 active:scale-95 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200">
@@ -199,7 +199,7 @@ export default function Images() {
           </div>
           <p className="mt-4 text-sm font-medium text-zinc-600 dark:text-zinc-300">尚未添加任何镜像</p>
           <p className="mx-auto mt-1 max-w-xs text-sm text-zinc-400 dark:text-zinc-500">
-            使用右上角输入框添加引用（如 nginx:latest、redis:7），保存后即可开始监控版本变化。
+            使用右上角输入框添加引用（如 nginx:latest、redis:7），保存后开始跟踪版本变化。
           </p>
         </BentoCard>
       ) : filtered.length === 0 ? (
@@ -214,10 +214,10 @@ export default function Images() {
         </BentoCard>
       ) : (
         <>
-          {/* 监控概览：唯一的状态过滤入口（点击切换，再点取消；计数不随筛选变化） */}
+          {/* 镜像概览：唯一的状态过滤入口（点击切换，再点取消；计数不随筛选变化） */}
           <BentoCard>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">监控概览</h3>
+              <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">镜像概览</h3>
               <div className="flex items-center gap-3">
                 <span className="text-xs text-zinc-400 dark:text-zinc-500">共 {images.length} 个 · 当前匹配 {filtered.length} 个</span>
                 {filter && (
@@ -303,8 +303,8 @@ export default function Images() {
               </div>
 
               <div className="mt-4 space-y-1.5 text-xs">
-                <DigestRow label="本地" value={shortDigest(img.local_digest)} />
-                <DigestRow label="远端" value={shortDigest(img.remote_digest)} />
+                <DigestRow label="本地" full={img.local_digest} />
+                <DigestRow label="远端" full={img.remote_digest} />
               </div>
 
               {/* 操作区：一行三钮，紧凑不堆叠 */}
@@ -314,7 +314,7 @@ export default function Images() {
                     onClick={() => navigate('/compare?id=' + img.id)}
                     className="flex-1 rounded-xl border border-zinc-200 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-50 active:scale-95 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:border-zinc-600"
                   >
-                    版本对比
+                    详情
                   </button>
                   <button
                     onClick={() => onToggleIgnore(img)}
@@ -361,11 +361,11 @@ function countStatus(list, status) {
   return list.reduce((n, i) => n + (i.status === status ? 1 : 0), 0)
 }
 
-function DigestRow({ label, value }) {
+function DigestRow({ label, full }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <span className="shrink-0 text-zinc-400">{label}</span>
-      <span className="truncate font-mono text-zinc-600 dark:text-zinc-300" title={value}>{value}</span>
+      <span className="truncate font-mono text-zinc-600 dark:text-zinc-300" title={full}>{shortDigest(full)}</span>
     </div>
   )
 }

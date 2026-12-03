@@ -14,7 +14,7 @@ const PAGE_SIZE = 6 // 每组单页条数：调小让两组更容易都走分页
 const GROUPS = [
   {
     key: 'update',
-    title: '有新版本',
+    title: '有更新',
     desc: '同一标签的远端摘要已变化，建议尽快拉取更新',
     match: (n) => n.type !== 'new-tag',
     icon: (
@@ -209,7 +209,7 @@ export default function Notifications() {
     <div className="notif-list-top flex h-full flex-col overflow-hidden gap-4">
       <div className="shrink-0 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 md:text-3xl">更新通知</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 md:text-3xl">通知</h1>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">按优先级分组的镜像更新提醒，重要更新置顶展示。</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -251,7 +251,7 @@ export default function Notifications() {
       {/* 概览：单行紧凑统计条（密度优先） */}
       <BentoCard className="shrink-0 flex flex-wrap items-center gap-x-8 gap-y-3">
         {[
-          { label: '有新版本', v: grouped[0].list.length, dot: 'bg-amber-500', num: 'text-amber-600 dark:text-amber-400' },
+          { label: '有更新', v: grouped[0].list.length, dot: 'bg-amber-500', num: 'text-amber-600 dark:text-amber-400' },
           { label: '可选更新', v: grouped[1].list.length, dot: 'bg-blue-500', num: 'text-blue-600 dark:text-blue-400' },
           { label: '未读', v: unread, dot: 'bg-zinc-400 dark:bg-zinc-500', num: 'text-zinc-900 dark:text-zinc-100' },
         ].map((s) => (
@@ -281,7 +281,7 @@ export default function Notifications() {
             {unreadOnly ? '没有未读通知' : '暂无通知'}
           </p>
           <p className="mt-1 text-sm text-zinc-400 dark:text-zinc-500">
-            {unreadOnly ? '镜像更新时会产生提醒，可在镜像列表查看状态。' : '镜像远端摘要变化时会在这里生成提醒，一切正常。'}
+            {unreadOnly ? '镜像更新时会产生提醒，可在「镜像」页查看状态。' : '镜像远端摘要变化时会在这里生成提醒，一切正常。'}
           </p>
         </BentoCard>
       ) : (

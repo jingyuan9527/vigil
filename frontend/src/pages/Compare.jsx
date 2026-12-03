@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, fmtTime, modeLabel, shortDigest, SCAN_DONE_EVENT } from '../api/client'
 import BentoCard from '../components/BentoCard'
 import StatusBadge from '../components/StatusBadge'
@@ -64,6 +64,7 @@ function collectBaseVersions(tags) {
 }
 
 export default function Compare() {
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [images, setImages] = useState([])
   const [detail, setDetail] = useState(null)
@@ -172,22 +173,33 @@ export default function Compare() {
     <ErrorState message="镜像列表加载失败" onRetry={fetchList} />
   ) : images.length === 0 ? (
     <BentoCard className="py-6 text-center text-sm text-zinc-400 dark:text-zinc-500">
-      尚未添加任何镜像，请先在「镜像列表」页添加监控。
+      尚未添加任何镜像，请先在「镜像」页添加。
     </BentoCard>
   ) : null
 
   return (
     <div className="flex h-full flex-col gap-6 overflow-hidden">
-      <div className="shrink-0">
-        <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 md:text-3xl">版本对比</h1>
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">对比本地与远端镜像摘要，查看最新版本号与版本时间线。</p>
+      <div className="shrink-0 flex items-center gap-3">
+        <button
+          onClick={() => navigate(-1)}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-50 hover:text-zinc-700 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          aria-label="返回"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M19 12H5" /><path d="m12 19-7-7 7-7" />
+          </svg>
+        </button>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 md:text-3xl">版本对比</h1>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">对比本地与远端镜像摘要，查看最新版本号与版本时间线。</p>
+        </div>
       </div>
 
       {/* 工具栏：搜索 + 状态过滤，桌面左栏与移动端 chip 共用同一套筛选状态 */}
       {!loading && !listError && images.length > 0 && (
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">镜像列表</span>
+            <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">镜像</span>
             <span className="text-xs tabular-nums text-zinc-400 dark:text-zinc-500">
               {filteredImages.length}/{images.length}
             </span>
@@ -322,7 +334,7 @@ export default function Compare() {
                 <div className="mt-2 grid grid-cols-1 gap-x-5 gap-y-1 text-xs text-zinc-400 sm:grid-cols-2">
                   <span>最近检查：{fmtTime(detail.image.last_check)}</span>
                   <span>远端变更：{fmtTime(detail.image.last_update)}</span>
-                  <span>来源：{detail.image.source === 'docker' ? 'Docker 守护进程' : detail.image.source === 'default' ? '演示监控' : '手动监控'}</span>
+                  <span>来源：{detail.image.source === 'docker' ? 'Docker 守护进程' : detail.image.source === 'default' ? '演示镜像' : '手动添加'}</span>
                   <span>检测模式：{modeLabel(detail.image.effective_mode)}{detail.image.mode && detail.image.mode !== 'auto' ? `（手动覆写）` : '（自动）'}</span>
                 </div>
                 {/* 分隔列（divide-x），不包子卡片（规则 G：禁止嵌套卡片） */}

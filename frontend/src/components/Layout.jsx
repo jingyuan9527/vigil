@@ -7,11 +7,11 @@ import { useToast } from './Toast'
 import Logo from './Logo'
 
 const nav = [
-  { to: '/', label: '仪表盘', short: '仪表', icon: GridIcon, end: true },
-  { to: '/monitor', label: '监控', short: '监控', icon: ContainerIcon },
-  { to: '/compare', label: '对比', short: '对比', icon: GitIcon },
-  { to: '/notifications', label: '通知', short: '通知', icon: BellIcon },
-  { to: '/settings', label: '设置', short: '设置', icon: GearIcon },
+  { to: '/', label: '仪表盘', icon: GridIcon, end: true },
+  { to: '/images', label: '镜像', icon: ImagesIcon },
+  { to: '/containers', label: '容器', icon: ContainerIcon },
+  { to: '/notifications', label: '通知', icon: BellIcon },
+  { to: '/settings', label: '设置', icon: GearIcon },
 ]
 
 export default function Layout() {
@@ -104,7 +104,7 @@ export default function Layout() {
               }
             >
               <n.icon />
-              <span className="whitespace-nowrap">{n.label === '监控' ? '监控' : n.label === '对比' ? '版本对比' : n.label === '通知' ? '更新通知' : n.label}</span>
+              <span className="whitespace-nowrap">{n.label}</span>
               {n.to === '/notifications' && unread > 0 && (
                 <span className="ml-auto rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                   {unread}
@@ -226,7 +226,7 @@ export default function Layout() {
                 </span>
               )}
             </span>
-            {n.short || n.label}
+            {n.label}
           </NavLink>
         ))}
       </nav>
@@ -251,11 +251,10 @@ function ContainerIcon() {
     </svg>
   )
 }
-function GitIcon() {
+function ImagesIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="12" r="2.5" />
-      <path d="M6 8.5v7" /><path d="M18 9.5a3.5 3.5 0 0 0-3.5-3.5H9" />
+      <path d="M12 2 2 7l10 5 10-5-10-5Z" /><path d="m2 12 10 5 10-5" /><path d="m2 17 10 5 10-5" />
     </svg>
   )
 }

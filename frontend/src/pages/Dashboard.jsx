@@ -84,8 +84,8 @@ export default function Dashboard() {
               <h2 className="mt-4 text-2xl font-bold md:text-3xl">Docker 镜像监控总览</h2>
               <p className="mt-2 max-w-md text-sm text-white/80">
                 {stats.total === 0
-                  ? '尚未添加任何监控镜像。前往镜像列表添加引用（如 nginx:latest），即可开始比对本地与注册表摘要并推送更新提醒。'
-                  : '自动采集本地与注册表镜像，比对摘要并推送更新提醒。当前共监控'}
+                  ? '尚未添加镜像。前往镜像页添加引用（如 nginx:latest），开始比对本地与远端摘要并推送更新。'
+                  : '自动采集本地与远端镜像，比对摘要并推送更新。当前监控'}
                 {stats.total > 0 && <span className="mx-1 font-semibold">{stats.total}</span>}
                 {stats.total > 0 && '个镜像引用。'}
               </p>
@@ -179,10 +179,10 @@ export default function Dashboard() {
           <div className="mt-3 space-y-2 text-sm">
             <Row k="最近扫描" v={stats.last_scan_at ? fmtTime(stats.last_scan_at) : '暂无'} />
             <Row k="扫描状态" v={scanStatusLabel(stats.last_scan_status)} />
-            <Row k="监控引用" v={`${stats.total} 个`} />
+            <Row k="镜像总数" v={`${stats.total} 个`} />
           </div>
           <button onClick={() => navigate('/images')} className="mt-4 w-full rounded-xl border border-zinc-200 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800">
-            浏览镜像列表
+            管理镜像
           </button>
         </BentoCard>
       </div>
