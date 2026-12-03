@@ -329,7 +329,7 @@ export default function Images() {
                   </button>
                   <button
                     onClick={() => setConfirmId(img.id)}
-                    title="从监控中移除该镜像"
+                    title="移除该镜像"
                     className="shrink-0 rounded-xl border border-zinc-200 px-3 py-1.5 text-sm text-zinc-400 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-500 active:scale-95 dark:border-zinc-700 dark:hover:border-rose-800 dark:hover:bg-rose-500/10 dark:hover:text-rose-400"
                   >
                     移除
@@ -347,7 +347,7 @@ export default function Images() {
       <ConfirmDialog
         open={confirmId !== null}
         title="移除镜像"
-        description={confirmImg ? `确定要将「${confirmImg.reference}」从监控中移除吗？此操作不可撤销，本地与远端摘要记录将被删除。` : '确定要移除该镜像吗？'}
+        description={confirmImg ? `确定要移除「${confirmImg.reference}」吗？此操作不可撤销，本地与远端摘要记录将被删除。` : '确定要移除该镜像吗？'}
         confirmText="确认移除"
         danger
         onConfirm={() => confirmId !== null && onRemove(confirmId)}

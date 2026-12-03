@@ -164,7 +164,7 @@ export default function Dashboard() {
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">{n.reference}</div>
-                    <div className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">{n.type === 'new-tag' ? `可选更新 → ${n.new_tag}` : '有新版本'}</div>
+                    <div className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">{n.type === 'new-tag' ? `可选更新 → ${n.new_tag}` : '有更新'}</div>
                   </div>
                   <span className="shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">{fmtShort(n.created_at)}</span>
                 </div>
