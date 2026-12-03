@@ -154,7 +154,7 @@ function Field({ label, required, hint, error, children }) {
           {error}
         </p>
       ) : (
-        hint && <p className="mt-1.5 text-xs text-zinc-400 dark:text-zinc-500">{hint}</p>
+        hint && <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">{hint}</p>
       )}
     </div>
   )
@@ -278,8 +278,8 @@ export default function ChannelManager() {
       await api.updateChannel(ch.id, { name: ch.name, enabled: !ch.enabled })
       await load()
       toast('success', ch.enabled ? '已停用该渠道' : '已启用该渠道')
-    } catch {
-      toast('error', '状态切换失败，请重试')
+    } catch (e) {
+      toast('error', e?.message || '状态切换失败，请刷新后重试')
     } finally {
       setRowBusy(null)
     }
@@ -307,8 +307,8 @@ export default function ChannelManager() {
       await api.deleteChannel(target.id)
       toast('success', '渠道已删除')
       await load()
-    } catch {
-      toast('error', '删除失败，请重试')
+    } catch (e) {
+      toast('error', e?.message || '删除失败，请刷新后重试')
     } finally {
       setRowBusy(null)
     }
@@ -321,7 +321,7 @@ export default function ChannelManager() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="font-medium text-zinc-900 dark:text-zinc-100">通知渠道</div>
-          <div className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+          <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
             镜像更新时向所有启用的渠道并行推送；此处改动保存后立即生效，无需底部「保存设置」。
           </div>
         </div>
@@ -339,11 +339,11 @@ export default function ChannelManager() {
         </div>
       ) : channels.length === 0 ? (
         <div className="mt-5 rounded-2xl border border-dashed border-zinc-200 px-5 py-8 text-center dark:border-zinc-700">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-500">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
             <Icon name="bell" size={22} />
           </div>
           <p className="mt-3 text-sm font-medium text-zinc-600 dark:text-zinc-300">尚未配置通知渠道</p>
-          <p className="mx-auto mt-1 max-w-xs text-xs text-zinc-400 dark:text-zinc-500">
+          <p className="mx-auto mt-1 max-w-xs text-xs text-zinc-500 dark:text-zinc-400">
             添加渠道后，镜像发现更新会并行推送到所有已启用的渠道。
           </p>
           <button type="button" onClick={openCreate} className={`${BTN_PRIMARY} mt-4`}>
@@ -368,12 +368,12 @@ export default function ChannelManager() {
                       </span>
                       <span className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">{label}</span>
                     </div>
-                    <div className="mt-1 truncate font-mono text-xs text-zinc-400 dark:text-zinc-500" title={preview}>
+                    <div className="mt-1 truncate font-mono text-xs text-zinc-500 dark:text-zinc-400" title={preview}>
                       {preview || '—'}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2.5 pt-0.5">
-                    <span className={`text-xs font-medium ${ch.enabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400 dark:text-zinc-500'}`}>
+                    <span className={`text-xs font-medium ${ch.enabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400'}`}>
                       {ch.enabled ? '已启用' : '已停用'}
                     </span>
                     <Switch size="sm" checked={!!ch.enabled} disabled={busy === 'toggle'} onChange={() => toggleEnabled(ch)} label={`${ch.enabled ? '停用' : '启用'}${label}`} />
@@ -492,7 +492,7 @@ export default function ChannelManager() {
             <div className="flex items-center justify-between gap-3 rounded-xl bg-zinc-50 px-3.5 py-3 dark:bg-zinc-800/60">
               <div className="min-w-0">
                 <div className="text-sm font-medium text-zinc-800 dark:text-zinc-100">启用该渠道</div>
-                <div className="mt-0.5 text-xs text-zinc-400 dark:text-zinc-500">停用后镜像更新不再向该渠道推送</div>
+                <div className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">停用后镜像更新不再向该渠道推送</div>
               </div>
               <Switch checked={draft.enabled} onChange={(v) => setDraft((d) => ({ ...d, enabled: v }))} label="启用该渠道" />
             </div>

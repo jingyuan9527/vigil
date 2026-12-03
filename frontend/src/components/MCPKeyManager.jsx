@@ -116,8 +116,8 @@ export default function MCPKeyManager() {
       await api.deleteMCPKey(target.id)
       toast('success', '密钥已吊销，使用它的客户端将立即失效')
       await load()
-    } catch {
-      toast('error', '吊销失败，请重试')
+    } catch (e) {
+      toast('error', e?.message || '吊销失败，请确认该密钥是否仍存在')
     } finally {
       setRowBusy(null)
     }
@@ -128,7 +128,7 @@ export default function MCPKeyManager() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="font-medium text-zinc-900 dark:text-zinc-100">API Key</div>
-          <div className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+          <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
             密钥只在生成时完整显示一次；列表仅保留前缀用于辨认。吊销后立即生效。
           </div>
         </div>
@@ -146,7 +146,7 @@ export default function MCPKeyManager() {
         </div>
       ) : keys.length === 0 ? (
         <div className="mt-5 rounded-2xl border border-dashed border-zinc-200 px-5 py-8 text-center dark:border-zinc-700">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-500">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="7.5" cy="15.5" r="4.5" />
               <path d="m21 2-9.6 9.6" />
@@ -154,7 +154,7 @@ export default function MCPKeyManager() {
             </svg>
           </div>
           <p className="mt-3 text-sm font-medium text-zinc-600 dark:text-zinc-300">尚未生成 MCP API Key</p>
-          <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-400 dark:text-zinc-500">
+          <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-500 dark:text-zinc-400">
             生成密钥后，Claude Desktop / CodeBuddy 等 AI 助手即可通过 MCP 查询镜像更新并执行忽略、已读等标记操作。
           </p>
           <button type="button" onClick={() => setDrawer({ mode: 'create' })} className={`${BTN_PRIMARY} mt-4`}>
@@ -173,7 +173,7 @@ export default function MCPKeyManager() {
                       {k.key_prefix}
                     </code>
                   </div>
-                  <div className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+                  <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                     创建于 {fmtTime(k.created_at)}
                     {k.last_used_at ? ` · 最近使用 ${fmtTime(k.last_used_at)}` : ' · 从未使用'}
                   </div>
