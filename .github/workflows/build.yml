@@ -73,9 +73,9 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}
-          # latest 只跟随 v* 发版标签；main 分支推 edge，开发与稳定互不干扰（版本规则见 RULES.md）
+          # latest 只跟随 v* 正式发版标签；预发布 tag 不打 latest，避免覆盖稳定版（版本规则见 RULES.md）
           tags: |
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
             type=raw,value=edge,enable={{is_default_branch}}
             type=ref,event=pr
             type=semver,pattern={{version}}
@@ -120,7 +120,8 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            # 与 build job 使用同一套 latest 规则，预发布 tag 不覆盖稳定版
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
             type=raw,value=edge,enable={{is_default_branch}}
             type=ref,event=pr
             type=semver,pattern={{version}}
