@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, fmtTime, fmtShort, shortDigest, SCAN_DONE_EVENT } from '../api/client'
 import BentoCard from '../components/BentoCard'
@@ -9,7 +9,7 @@ import StatusBadge from '../components/StatusBadge'
 import Switch from '../components/Switch'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { useToast } from '../components/Toast'
-import { BTN_SECONDARY, ICON_BTN } from '../components/ui'
+import { BTN_SECONDARY, BTN_SOLID, DENSE_ROW, ICON_BTN } from '../components/ui'
 
 const STATE_LABELS = {
   running: '运行中',
@@ -23,6 +23,7 @@ const STATE_LABELS = {
 }
 
 const PAGE_SIZE = 20
+const PENDING_TIMEOUT_MS = 180_000
 
 function StateBadge({ state }) {
   const tone =
@@ -62,6 +63,7 @@ function targetsKey(obj) {
 export default function Containers() {
   const toast = useToast()
   const navigate = useNavigate()
+  const searchRef = useRef(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [data, setData] = useState(null)
@@ -72,7 +74,9 @@ export default function Containers() {
   const [page, setPage] = useState(1)
   const [saving, setSaving] = useState(false)
   const [confirmName, setConfirmName] = useState('')
-  const [pendingUpdate, setPendingUpdate] = useState('')
+  const [pending, setPending] = useState(null) // { name, since }
+  const [expanded, setExpanded] = useState('')
+  const [batchMode, setBatchMode] = useState('notify')
 
   const load = useCallback(async (syncDraft = true) => {
     try {
@@ -105,12 +109,29 @@ export default function Containers() {
     return () => window.removeEventListener(SCAN_DONE_EVENT, onScanDone)
   }, [load])
 
-  // 自动更新进行中时轻量轮询
+  // 更新进行中时持续轮询，直到拿到终态记录才撤下进行中标记
   useEffect(() => {
-    if (!data?.updating) return undefined
-    const t = setInterval(() => load(false), 5000)
+    if (!pending && !data?.updating) return undefined
+    const t = setInterval(() => load(false), 3000)
     return () => clearInterval(t)
-  }, [data?.updating, load])
+  }, [pending, data?.updating, load])
+
+  // 快捷键：/ 聚焦搜索，Esc 清空搜索（输入框除外）
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = e.target?.tagName
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+      if (e.key === '/' && !typing) {
+        e.preventDefault()
+        searchRef.current?.focus()
+      } else if (e.key === 'Escape' && !typing && search) {
+        setSearch('')
+        setPage(1)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [search])
 
   const dirty = useMemo(() => targetsKey(draft) !== targetsKey(saved), [draft, saved])
   const filtered = useMemo(() => {
@@ -124,10 +145,29 @@ export default function Containers() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const currentPage = Math.min(page, totalPages)
   const pageItems = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+  const selectable = pageItems.filter((c) => !c.self && data?.docker_available !== false)
+  const allSelected = selectable.length > 0 && selectable.every((c) => !!draft[c.name])
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages)
   }, [page, totalPages])
+
+  // 进行中状态由更新记录驱动：拿到终态记录或超时才结束，避免 2 秒后误报完成。
+  useEffect(() => {
+    if (!pending) return
+    const rec = updates.find(
+      (u) => u.container_name === pending.name && new Date(u.started_at).getTime() >= pending.since - 5000,
+    )
+    if (rec && rec.status !== 'running') {
+      toast(rec.status === 'success' ? 'success' : 'error', `${pending.name} 更新${statusLabel(rec.status)}`)
+      setPending(null)
+      return
+    }
+    if (Date.now() - pending.since > PENDING_TIMEOUT_MS) {
+      toast('info', `${pending.name} 更新仍在后台进行，请稍后查看记录`)
+      setPending(null)
+    }
+  }, [pending, updates, toast])
 
   const toggle = (name, on) => {
     setDraft((prev) => {
@@ -138,7 +178,32 @@ export default function Containers() {
     })
   }
 
+  const togglePage = (on) => {
+    setDraft((prev) => {
+      const next = { ...prev }
+      for (const c of selectable) {
+        if (on) next[c.name] = next[c.name] || 'notify'
+        else delete next[c.name]
+      }
+      return next
+    })
+  }
+
   const setMode = (name, mode) => setDraft((prev) => ({ ...prev, [name]: mode }))
+
+  const applyBatchMode = () => {
+    const names = selectable.filter((c) => !!draft[c.name]).map((c) => c.name)
+    if (names.length === 0) {
+      toast('info', '请先勾选要设置的容器')
+      return
+    }
+    setDraft((prev) => {
+      const next = { ...prev }
+      for (const name of names) next[name] = batchMode
+      return next
+    })
+    toast('success', `已将 ${names.length} 个容器设为${batchMode === 'auto' ? '自动更新' : '仅通知'}`)
+  }
 
   const save = async () => {
     setSaving(true)
@@ -160,16 +225,15 @@ export default function Containers() {
     const name = confirmName
     setConfirmName('')
     if (!name) return
-    setPendingUpdate(name)
+    setPending({ name, since: Date.now() })
     try {
       await api.updateContainer(name)
-      toast('info', `${name} 已开始更新，完成后可在下方查看记录`)
-      setTimeout(() => load(false), 1500)
+      toast('info', `${name} 已开始更新，完成后会在本页显示结果`)
+      await load(false)
     } catch (e) {
       console.error('start container update failed', e)
+      setPending(null)
       toast('error', e?.message || '启动更新失败，请确认没有扫描正在进行')
-    } finally {
-      setTimeout(() => setPendingUpdate(''), 2000)
     }
   }
 
@@ -177,211 +241,248 @@ export default function Containers() {
   if (error && !data) return <ErrorState message={error} onRetry={() => load()} />
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden">
+    <div className="flex flex-col gap-3">
       <PageHeader
         title="容器"
-        description="勾选用于自动更新配置；不勾选也可手动「立即更新」。"
+        description="勾选用于自动更新配置；不勾选也可手动「立即更新」。按 / 聚焦搜索。"
         actions={
           <>
             <input
+              ref={searchRef}
               type="search"
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1) }}
               placeholder="搜索容器名或镜像"
-              aria-label="搜索容器"
+              aria-label="搜索容器名或镜像"
               className="w-32 rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs outline-none focus:border-blue-500 sm:w-44 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
             />
             <button type="button" onClick={() => load(!dirty)} className={ICON_BTN}>刷新</button>
-            <button type="button" onClick={save} disabled={saving || !dirty} className={`${ICON_BTN} bg-zinc-900 text-white hover:bg-zinc-700 disabled:opacity-40 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200`}>
+            <button type="button" onClick={save} disabled={saving || !dirty} className={BTN_SOLID}>
               {saving ? '…' : '保存配置'}
             </button>
           </>
         }
       />
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
-        {data?.docker_available === false && (
-          <BentoCard span="wide" className="border-amber-200 bg-amber-50/60 dark:border-amber-500/20 dark:bg-amber-500/5">
-            <div className="text-sm font-medium text-amber-700 dark:text-amber-300">未连接 Docker</div>
-            <p className="mt-1 text-xs leading-relaxed text-amber-600/90 dark:text-amber-400/80">
-              Vigil 需要挂载 /var/run/docker.sock 才能列举和重建容器。已保存的目标仍会保留，Docker 恢复后自动生效。
-            </p>
-          </BentoCard>
-        )}
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-3">
+          {data?.docker_available === false && (
+            <BentoCard span="wide" className="border-amber-200 bg-amber-50/60 dark:border-amber-500/20 dark:bg-amber-500/5">
+              <div className="text-sm font-medium text-amber-700 dark:text-amber-300">未连接 Docker</div>
+              <p className="mt-1 text-xs leading-relaxed text-amber-600/90 dark:text-amber-400/80">
+                Vigil 需要挂载 /var/run/docker.sock 才能列举和重建容器。已保存的目标仍会保留，Docker 恢复后自动生效。
+              </p>
+            </BentoCard>
+          )}
 
-        {/* 容器更新主体 */}
-        <BentoCard span="wide">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">容器更新</h2>
-                {dirty && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:bg-amber-500/10 dark:text-amber-400">已修改</span>}
-                {data?.updating && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">自动更新中</span>}
+          <BentoCard span="wide">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">容器更新</h2>
+                  {dirty && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:bg-amber-500/10 dark:text-amber-400">已修改</span>}
+                  {(pending || data?.updating) && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">更新中</span>}
+                </div>
+                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">镜像状态与忽略设置请在「镜像」页管理。</p>
+                {!data?.self_container && (
+                  <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">无法识别 Vigil 自身容器，自动更新已禁用（仅保留通知）。</p>
+                )}
               </div>
-              <p className="mt-0.5 text-xs text-zinc-400 dark:text-zinc-500">镜像的版本状态与忽略设置，请在「镜像」页统一管理。</p>
-              {!data?.self_container && (
-                <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">无法识别 Vigil 自身容器，自动更新已禁用（仅保留通知）。</p>
-              )}
             </div>
-          </div>
 
-          <div className="mt-2">
-            {filtered.length === 0 ? (
-              <div className="py-6 text-center">
-                <p className="text-sm font-medium text-zinc-600 dark:text-zinc-300">{data?.docker_available ? '没有匹配的容器' : 'Docker 容器列表不可用'}</p>
-                <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">{data?.docker_available ? '换个关键词，或清空搜索条件。' : '确认 vigil 容器已挂载 Docker socket。'}</p>
+            {/* 批量操作：全选当前页 + 批量模式，只在有可选容器时出现 */}
+            {selectable.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-zinc-50 px-2 py-1.5 text-xs dark:bg-zinc-800/60">
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 px-1 sm:min-h-0">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={(e) => togglePage(e.target.checked)}
+                    aria-label="全选当前页容器"
+                    className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-600"
+                  />
+                  <span className="text-zinc-600 dark:text-zinc-300">全选本页</span>
+                </label>
+                <span className="text-zinc-500 dark:text-zinc-400">·</span>
+                <select
+                  value={batchMode}
+                  onChange={(e) => setBatchMode(e.target.value)}
+                  aria-label="批量设置更新模式"
+                  className="rounded-md border border-zinc-200 bg-white px-1.5 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                >
+                  <option value="notify">仅通知</option>
+                  <option value="auto" disabled={!data?.self_container}>自动更新</option>
+                </select>
+                <button type="button" onClick={applyBatchMode} className={ICON_BTN}>应用到已选</button>
+                <span className="ml-auto text-[11px] text-zinc-500 dark:text-zinc-400">
+                  已选 {selectable.filter((c) => !!draft[c.name]).length} / {selectable.length}
+                </span>
               </div>
-            ) : (
-              pageItems.map((c) => {
-                const selected = !!draft[c.name]
-                const disabled = c.self || !data?.docker_available
-                const img = c.image_info
-                return (
-                  <div key={c.name} className="flex flex-col gap-2 border-t border-zinc-100 py-2.5 first:border-t-0 dark:border-zinc-800">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
+            )}
+
+            <div className="mt-2">
+              {filtered.length === 0 ? (
+                <div className="py-6 text-center">
+                  <p className="text-sm font-medium text-zinc-600 dark:text-zinc-300">{data?.docker_available ? '没有匹配的容器' : 'Docker 容器列表不可用'}</p>
+                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{data?.docker_available ? '换个关键词，或按 Esc 清空搜索。' : '确认 vigil 容器已挂载 Docker socket。'}</p>
+                </div>
+              ) : (
+                pageItems.map((c) => {
+                  const selected = !!draft[c.name]
+                  const disabled = c.self || !data?.docker_available
+                  const img = c.image_info
+                  const isPending = pending?.name === c.name
+                  const isExpanded = expanded === c.name
+                  return (
+                    <div key={c.name} className="border-t border-zinc-100 py-2 first:border-t-0 dark:border-zinc-800">
+                      {/* 主行：窄屏两行，宽屏列对齐。操作始终可见，次要信息按需展开。 */}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
                         <Switch size="sm" checked={selected} disabled={disabled} onChange={(v) => toggle(c.name, v)} label={`启用 ${c.name} 更新`} />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100" title={c.name}>{c.name}</span>
-                            {c.self && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">Vigil 自身</span>}
-                            <StateBadge state={c.state} />
-                            {img && <StatusBadge status={img.status} />}
-                            {img?.ignored && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">已忽略</span>}
-                          </div>
-                          <div className="mt-0.5 truncate text-xs text-zinc-400 dark:text-zinc-500" title={c.image ? `${c.image} · ${c.status || '—'}` : '镜像未知'}>
-                            {c.image || '镜像未知'} · {c.status || '—'}
-                          </div>
-                          {img && (
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-400 dark:text-zinc-500">
-                              <span title={img.local_digest}>本地 {shortDigest(img.local_digest)}</span>
-                              <span title={img.remote_digest}>远端 {shortDigest(img.remote_digest)}</span>
-                              {img.last_check && <span>扫描于 {fmtShort(img.last_check)}</span>}
-                            </div>
-                          )}
-                          {c.last_update && (
-                            <div className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">
-                              最近一次：{statusLabel(c.last_update.status)} · {fmtTime(c.last_update.started_at)}
-                            </div>
-                          )}
-                          {selected && draft[c.name] === 'auto' && (
-                            <div className="mt-1 text-[11px] text-blue-600 dark:text-blue-400">自动更新：下次扫描时停止并重建该容器</div>
-                          )}
+
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100" title={c.name}>{c.name}</span>
+                          {c.self && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">Vigil 自身</span>}
+                          <StateBadge state={c.state} />
+                          {img && <StatusBadge status={img.status} />}
+                          {img?.ignored && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">已忽略</span>}
+                          {isPending && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">更新中…</span>}
                         </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                        {selected && (
-                          <div className="flex rounded-lg bg-zinc-100 p-0.5 dark:bg-zinc-800" role="group" aria-label={`${c.name} 更新模式`}>
-                            {[{ key: 'notify', label: '仅通知' }, { key: 'auto', label: '自动更新' }].map((m) => (
-                              <button
-                                key={m.key}
-                                type="button"
-                                onClick={() => setMode(c.name, m.key)}
-                                aria-pressed={draft[c.name] === m.key}
-                                disabled={m.key === 'auto' && !data?.self_container}
-                                className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${draft[c.name] === m.key ? 'bg-white text-zinc-900 dark:bg-zinc-700 dark:text-white' : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
-                              >
-                                {m.label}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                        {img && (
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {selected && (
+                            <div className="flex rounded-lg bg-zinc-100 p-0.5 dark:bg-zinc-800" role="group" aria-label={`${c.name} 更新模式`}>
+                              {[{ key: 'notify', label: '仅通知' }, { key: 'auto', label: '自动更新' }].map((m) => (
+                                <button
+                                  key={m.key}
+                                  type="button"
+                                  onClick={() => setMode(c.name, m.key)}
+                                  aria-pressed={draft[c.name] === m.key}
+                                  disabled={m.key === 'auto' && !data?.self_container}
+                                  className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${draft[c.name] === m.key ? 'bg-white text-zinc-900 dark:bg-zinc-700 dark:text-white' : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
+                                >
+                                  {m.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                           <button
                             type="button"
-                            onClick={() => navigate('/compare?id=' + img.id)}
+                            onClick={() => setExpanded(isExpanded ? '' : c.name)}
+                            aria-expanded={isExpanded}
                             className={ICON_BTN}
                           >
-                            版本详情
+                            {isExpanded ? '收起' : '详情'}
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setConfirmName(c.name)}
-                          disabled={disabled || c.state !== 'running' || pendingUpdate === c.name}
-                          className={`${ICON_BTN} bg-zinc-900 text-white hover:bg-zinc-700 disabled:opacity-40 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200`}
-                        >
-                          {pendingUpdate === c.name ? '启动中…' : '立即更新'}
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmName(c.name)}
+                            disabled={disabled || c.state !== 'running' || !!isPending}
+                            className={BTN_SOLID}
+                          >
+                            {isPending ? '更新中…' : '立即更新'}
+                          </button>
+                        </div>
                       </div>
+
+                      {/* 次要信息：展开后显示，避免主行出现 6+ 决策点 */}
+                      {isExpanded && (
+                        <div className="mt-1.5 space-y-0.5 border-l-2 border-zinc-100 pl-2.5 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                          <div className="break-all">镜像：{c.image || '未知'} · {c.status || '—'}</div>
+                          {img && (
+                            <>
+                              <div>本地 {shortDigest(img.local_digest)} → 远端 {shortDigest(img.remote_digest)}</div>
+                              <div>扫描于 {img.last_check ? fmtShort(img.last_check) : '从未'}</div>
+                            </>
+                          )}
+                          {c.last_update && <div>最近一次：{statusLabel(c.last_update.status)} · {fmtTime(c.last_update.started_at)}</div>}
+                          {img && (
+                            <button
+                              type="button"
+                              onClick={() => navigate('/compare?id=' + img.id)}
+                              className="text-blue-600 hover:underline dark:text-blue-400"
+                            >
+                              查看版本详情 →
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                )
-              })
-            )}
-          </div>
-
-          {filtered.length > PAGE_SIZE && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-              <span className="text-xs text-zinc-400 dark:text-zinc-500">
-                共 {filtered.length} 个容器 · 第 {currentPage} / {totalPages} 页
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPage(Math.max(1, currentPage - 1))}
-                  disabled={currentPage <= 1}
-                  className={BTN_SECONDARY}
-                  aria-label="上一页"
-                >
-                  上一页
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
-                  disabled={currentPage >= totalPages}
-                  className={BTN_SECONDARY}
-                  aria-label="下一页"
-                >
-                  下一页
-                </button>
-              </div>
+                  )
+                })
+              )}
             </div>
-          )}
-        </BentoCard>
 
-        {/* 更新记录 */}
-        <BentoCard span="wide">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">更新记录</h2>
-              <p className="mt-0.5 text-xs text-zinc-400 dark:text-zinc-500">最近 50 次容器更新；仅通知模式不会产生记录。</p>
-            </div>
-            <span className="text-xs text-zinc-400 dark:text-zinc-500">{updates.length} 条</span>
-          </div>
-          {updates.length === 0 ? (
-            <div className="py-6 text-center text-sm text-zinc-400 dark:text-zinc-500">还没有容器更新记录。</div>
-          ) : (
-            <div className="mt-1">
-              {updates.map((u) => (
-                <div key={u.id} className={`${DENSE_ROW} flex-wrap gap-y-1 py-2`}>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusTone(u.status)}`}>{statusLabel(u.status)}</span>
-                  <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">{u.container_name}</span>
-                  <span className="min-w-0 truncate text-xs text-zinc-400 dark:text-zinc-500" title={u.image_ref || undefined}>{u.image_ref || '—'}</span>
-                  <span className="ml-auto shrink-0 text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">{fmtTime(u.started_at)}</span>
-                  <span className="w-full truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500" title={`${u.old_digest} → ${u.new_digest}`}>
-                    旧 {shortDigest(u.old_digest)} → 新 {shortDigest(u.new_digest)}{u.finished_at ? ` · 完成 ${fmtTime(u.finished_at)}` : ''}
-                  </span>
-                  {u.error && (
-                    <p className={`w-full truncate text-[11px] ${u.status === 'failed' || u.status === 'rolled-back' ? 'text-rose-500 dark:text-rose-400' : 'text-zinc-400 dark:text-zinc-500'}`} title={u.error}>
-                      {u.error}
-                    </p>
-                  )}
+            {filtered.length > PAGE_SIZE && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                  共 {filtered.length} 个容器 · 第 {currentPage} / {totalPages} 页
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPage(Math.max(1, currentPage - 1))}
+                    disabled={currentPage <= 1}
+                    className={BTN_SECONDARY}
+                    aria-label="上一页"
+                  >
+                    上一页
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
+                    disabled={currentPage >= totalPages}
+                    className={BTN_SECONDARY}
+                    aria-label="下一页"
+                  >
+                    下一页
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
-        </BentoCard>
+              </div>
+            )}
+          </BentoCard>
+        </div>
 
-        <details className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-          <summary className="cursor-pointer font-medium text-zinc-600 dark:text-zinc-300">安全说明（点击展开）</summary>
-          <ul className="mt-2 space-y-1 leading-relaxed">
-            <li>· 自动更新会停止旧容器并用原配置重建，期间服务会短暂中断。</li>
-            <li>· 新建、启动或健康检查失败时会删除新容器并恢复旧容器；仍失败会推送告警。</li>
-            <li>· 旧镜像清理默认关闭，可在<Link to="/settings" className="mx-1 text-blue-600 hover:underline dark:text-blue-400">设置</Link>中开启。</li>
-            <li>· Docker socket 具备宿主机 root 等价权限，请仅在内网可信环境使用。</li>
-          </ul>
-        </details>
+        <div className="flex min-w-0 flex-col gap-3">
+          <BentoCard span="wide">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">更新记录</h2>
+                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">最近 50 次容器更新；仅通知模式不会产生记录。</p>
+              </div>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">{updates.length} 条</span>
+            </div>
+            {updates.length === 0 ? (
+              <div className="py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">还没有容器更新记录。</div>
+            ) : (
+              <div className="mt-1">
+                {updates.map((u) => (
+                  <div key={u.id} className={`${DENSE_ROW} flex-wrap gap-y-1 py-2`}>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusTone(u.status)}`}>{statusLabel(u.status)}</span>
+                    <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">{u.container_name}</span>
+                    <span className="min-w-0 truncate text-xs text-zinc-500 dark:text-zinc-400">{u.image_ref || '—'}</span>
+                    <span className="ml-auto shrink-0 text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">{fmtTime(u.started_at)}</span>
+                    <span className="w-full truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                      旧 {shortDigest(u.old_digest)} → 新 {shortDigest(u.new_digest)}{u.finished_at ? ` · 完成 ${fmtTime(u.finished_at)}` : ''}
+                    </span>
+                    {u.error && (
+                      <p className="w-full truncate text-[11px] text-rose-500 dark:text-rose-400" title={u.error}>{u.error}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </BentoCard>
+
+          <details className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+            <summary className="cursor-pointer font-medium text-zinc-600 dark:text-zinc-300">安全说明（点击展开）</summary>
+            <ul className="mt-2 space-y-1 leading-relaxed">
+              <li>· 自动更新会停止旧容器并用原配置重建，期间服务会短暂中断。</li>
+              <li>· 新建、启动或健康检查失败时会删除新容器并恢复旧容器；仍失败会推送告警。</li>
+              <li>· 旧镜像清理默认关闭，可在<Link to="/settings" className="mx-1 text-blue-600 hover:underline dark:text-blue-400">设置</Link>中开启。</li>
+              <li>· Docker socket 具备宿主机 root 等价权限，请仅在内网可信环境使用。</li>
+            </ul>
+          </details>
+        </div>
       </div>
 
       <ConfirmDialog
