@@ -21,6 +21,8 @@ const STATE_LABELS = {
   missing: '不存在',
 }
 
+const PAGE_SIZE = 10
+
 function StateBadge({ state }) {
   const tone =
     state === 'running'
@@ -66,6 +68,7 @@ export default function Containers() {
   const [draft, setDraft] = useState({})
   const [saved, setSaved] = useState({})
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [saving, setSaving] = useState(false)
   const [confirmName, setConfirmName] = useState('')
   const [pendingUpdate, setPendingUpdate] = useState('')
@@ -115,6 +118,15 @@ export default function Containers() {
     if (!q) return list
     return list.filter((c) => c.name.toLowerCase().includes(q) || (c.image || '').toLowerCase().includes(q))
   }, [data, search])
+
+  // 分页只切视图，不改 draft：翻页不会丢掉未保存的容器配置。
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+  const pageItems = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
 
   const toggle = (name, on) => {
     setDraft((prev) => {
@@ -174,7 +186,7 @@ export default function Containers() {
           <input
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(1) }}
             placeholder="搜索容器名或镜像"
             className={`${INPUT_CLS} sm:w-56`}
             aria-label="搜索容器"
@@ -230,7 +242,7 @@ export default function Containers() {
                 <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">{data?.docker_available ? '换个关键词，或清空搜索条件。' : '确认 vigil 容器已挂载 Docker socket。'}</p>
               </div>
             ) : (
-              filtered.map((c) => {
+              pageItems.map((c) => {
                 const selected = !!draft[c.name]
                 const disabled = c.self || !data?.docker_available
                 const img = c.image_info
@@ -308,6 +320,34 @@ export default function Containers() {
               })
             )}
           </div>
+
+          {filtered.length > PAGE_SIZE && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+              <span className="text-xs text-zinc-400 dark:text-zinc-500">
+                共 {filtered.length} 个容器 · 第 {currentPage} / {totalPages} 页
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPage(Math.max(1, currentPage - 1))}
+                  disabled={currentPage <= 1}
+                  className={BTN_SECONDARY}
+                  aria-label="上一页"
+                >
+                  上一页
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
+                  disabled={currentPage >= totalPages}
+                  className={BTN_SECONDARY}
+                  aria-label="下一页"
+                >
+                  下一页
+                </button>
+              </div>
+            </div>
+          )}
         </BentoCard>
 
         {/* 更新记录 */}
