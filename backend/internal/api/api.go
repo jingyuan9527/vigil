@@ -25,6 +25,7 @@ import (
 	"vigil/internal/scanner"
 	"vigil/internal/store"
 	"vigil/internal/updater"
+	"vigil/internal/version"
 )
 
 type api struct {
@@ -170,7 +171,7 @@ func (a *api) registry() *registry.Client { return a.reg.Load() }
 func (a *api) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"status":  "ok",
-		"version": "1.0.0",
+		"version": version.AppVersion,
 		"time":    time.Now().UTC(),
 	})
 }

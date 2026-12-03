@@ -16,6 +16,8 @@ RUN npm run build
 # ---------- 阶段 2：构建后端（静态二进制） ----------
 FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS backend
 ARG TARGETARCH
+# 发版 tag 由流水线传入，编进二进制后 /api/health 与前端展示同一版本号；本地构建默认 dev。
+ARG VERSION=dev
 # 使用国内模块代理，确保在 CN 网络下 go mod download / go build 可稳定拉取依赖
 ENV GOPROXY=https://goproxy.cn,direct
 WORKDIR /src
@@ -26,7 +28,8 @@ COPY backend/ ./
 # GOARCH 交叉编译出目标架构二进制，无需 QEMU；构建缓存挂载让重复构建免于全量重编
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -o /out/vigil ./cmd/server
+    CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
+    go build -ldflags="-X vigil/internal/version.AppVersion=${VERSION}" -o /out/vigil ./cmd/server
 
 # ---------- 阶段 3：运行镜像 ----------
 FROM alpine:3.20

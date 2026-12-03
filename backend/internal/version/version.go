@@ -7,6 +7,10 @@ import (
 	"strings"
 )
 
+// AppVersion 是当前构建的应用版本，由镜像构建时通过 -ldflags 注入 Git tag；
+// 本地直接 go run 的构建没有注入值，保留 dev 便于与正式产物区分。
+var AppVersion = "dev"
+
 // nums 表示一个 tag 解析出的数字版本序列，如 8.4.7 -> [8,4,7]。
 type nums []int
 

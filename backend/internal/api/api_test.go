@@ -14,6 +14,7 @@ import (
 	"vigil/internal/registry"
 	"vigil/internal/scanner"
 	"vigil/internal/store"
+	"vigil/internal/version"
 )
 
 // TestAPIRouter 在进程内通过 httptest 验证路由 + 存储的关键接口，
@@ -64,9 +65,19 @@ func TestAPIRouter(t *testing.T) {
 		return resp.StatusCode, body
 	}
 
-	// health（无需 token 也应可达）
-	if code, _ := get("/api/health"); code != http.StatusOK {
+	// health（无需 token 也应可达；版本取自构建时注入的 version.AppVersion）
+	code, body := get("/api/health")
+	if code != http.StatusOK {
 		t.Fatalf("health status = %d, want 200", code)
+	}
+	var health struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(body, &health); err != nil {
+		t.Fatalf("decode health body: %v", err)
+	}
+	if health.Version != version.AppVersion {
+		t.Fatalf("health version = %q, want %q", health.Version, version.AppVersion)
 	}
 
 	// 添加一个手动监控镜像
@@ -84,7 +95,7 @@ func TestAPIRouter(t *testing.T) {
 	resp.Body.Close()
 
 	// 查询镜像列表，应至少包含刚添加的 nginx:latest
-	code, body := get("/api/images")
+	code, body = get("/api/images")
 	if code != http.StatusOK {
 		t.Fatalf("GET /api/images status = %d, want 200", code)
 	}

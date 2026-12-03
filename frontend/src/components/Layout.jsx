@@ -22,8 +22,16 @@ export default function Layout() {
   const [unread, setUnread] = useState(0)
   const [scanning, setScanning] = useState(false)
   const [lastScan, setLastScan] = useState(null)
+  const [version, setVersion] = useState('')
 
   const refresh = async () => {
+    // 版本号独立于通知/扫描：health 不可用时只隐藏版本，不影响顶栏其余数据。
+    try {
+      const h = await api.health()
+      setVersion(h.version || '')
+    } catch {
+      /* ignore */
+    }
     try {
       const n = await api.notifications(true)
       setUnread(n.count || 0)
@@ -135,7 +143,10 @@ export default function Layout() {
         <div className="flex items-center gap-2.5">
           <Logo className="h-8 w-8 shadow-bento" />
           <div className="leading-tight">
-            <div className="text-sm font-bold">Vigil</div>
+            <div className="flex items-center gap-1.5 text-sm font-bold">
+              Vigil
+              {version && <span className="font-mono text-[10px] font-normal text-zinc-400 dark:text-zinc-500">{version}</span>}
+            </div>
             <div className="text-[10px] text-zinc-400 dark:text-zinc-500">
               最近扫描：{lastScan ? fmtTime(lastScan.started_at) : '暂无'}
             </div>
@@ -182,6 +193,11 @@ export default function Layout() {
                   {lastScan.status === 'done'
                     ? ` · 已检查 ${lastScan.images_checked} 个，发现 ${lastScan.updates_found} 处更新`
                     : ` · ${scanStatusLabel(lastScan.status)}`}
+                </span>
+              )}
+              {version && (
+                <span className="ml-2 rounded-full border border-zinc-200 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                  Vigil {version}
                 </span>
               )}
             </div>

@@ -93,6 +93,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # tag 构建传 v1.9.0-beta.1 这类 Git tag，main 传 main；二进制与页面显示同一版本。
+          build-args: |
+            VERSION=${{ github.ref_name }}
           # 非 PR：输出到 registry 的未打标签 digest（push-by-digest 不能与 tags 同用）；
           # PR：表达式为空即不导出，只做构建校验。两种情形都无需 push 输入，避免 --push 与 --output 冲突。
           outputs: "${{ github.event_name != 'pull_request' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) || '' }}"
