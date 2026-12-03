@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom'
 
 // 统一移除/危险操作的二次确认对话框（规范 §2.10 / 规则 J）。
 // 桌面：居中模态；移动端（<sm）：底部抽屉（bottom sheet），带安全区 padding。
-// 键盘：Esc 取消；打开后焦点落在主按钮，Enter 由浏览器原生触发当前焦点按钮，
-// 不再全局劫持 —— 避免焦点在「取消」上时 Enter 却执行了确认。
+// 键盘：Esc 取消；打开后焦点落在首个输入框（有 children 时）或主按钮，
+// Enter 由浏览器原生触发当前焦点控件，不全局劫持 —— 避免焦点在「取消」上时 Enter 却执行了确认。
 export default function ConfirmDialog({
   open,
   title,
@@ -12,6 +12,8 @@ export default function ConfirmDialog({
   confirmText = '确认',
   cancelText = '取消',
   danger = false,
+  confirmDisabled = false,
+  children,
   onConfirm,
   onCancel,
 }) {
@@ -27,7 +29,10 @@ export default function ConfirmDialog({
     if (!open) return
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    const raf = requestAnimationFrame(() => confirmRef.current?.focus())
+    const raf = requestAnimationFrame(() => {
+      const field = dialogRef.current?.querySelector('input, select, textarea')
+      ;(field || confirmRef.current)?.focus()
+    })
 
     const onKey = (e) => {
       if (e.key === 'Escape') {
@@ -36,11 +41,13 @@ export default function ConfirmDialog({
         return
       }
       if (e.key !== 'Tab') return
-      // 焦点限制在对话框内的两个按钮之间
-      const buttons = dialogRef.current?.querySelectorAll('button')
-      if (!buttons?.length) return
-      const first = buttons[0]
-      const last = buttons[buttons.length - 1]
+      // 焦点限制在对话框内（按钮与表单控件）
+      const nodes = dialogRef.current?.querySelectorAll(
+        'button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])',
+      )
+      if (!nodes?.length) return
+      const first = nodes[0]
+      const last = nodes[nodes.length - 1]
       if (e.shiftKey && document.activeElement === first) {
         e.preventDefault()
         last.focus()
@@ -76,6 +83,7 @@ export default function ConfirmDialog({
         {description && (
           <p id="confirm-dialog-description" className="mt-2 text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">{description}</p>
         )}
+        {children}
         <div className="mt-6 flex gap-3">
           <button
             type="button"
@@ -88,7 +96,8 @@ export default function ConfirmDialog({
             ref={confirmRef}
             type="button"
             onClick={onConfirm}
-            className={`min-h-11 flex-1 rounded-xl py-2.5 text-sm font-medium text-white transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 ${
+            disabled={confirmDisabled}
+            className={`min-h-11 flex-1 rounded-xl py-2.5 text-sm font-medium text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-50 active:scale-95 ${
               danger
                 ? 'bg-rose-500 hover:bg-rose-600'
                 : 'bg-zinc-900 hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200'

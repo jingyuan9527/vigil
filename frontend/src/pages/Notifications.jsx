@@ -8,10 +8,11 @@ import Pagination from '../components/Pagination'
 import ConfirmDialog from '../components/ConfirmDialog'
 import ErrorState from '../components/ErrorState'
 import { useToast } from '../components/Toast'
+import usePageSize from '../hooks/usePageSize'
 import Icon from '../components/Icon'
 import { BTN_DANGER_TEXT, BTN_SOLID, ICON_BTN } from '../components/ui'
 
-const PAGE_SIZE = 10 // 每组单页条数：高密度列表，一屏看更多
+const PAGE_ROW_HEIGHT = 46
 
 // 分组定义：高优先级在前，互不混排（需求：按优先级分级呈现）。
 const GROUPS = [
@@ -56,6 +57,8 @@ export default function Notifications() {
   const [confirmClear, setConfirmClear] = useState(false) // 清空已读确认弹窗
   const [confirmRescan, setConfirmRescan] = useState(false) // 强制扫描确认弹窗
   const [loadError, setLoadError] = useState(false)
+  // 每组单页条数随视口高度自适应：两列合计一屏可见，翻页不用滚动。
+  const pageSize = usePageSize({ rowHeight: PAGE_ROW_HEIGHT, chrome: 330, min: 4, max: 10, mobileScale: 1.6 })
   const pollRef = useRef(null) // 强制扫描轮询器：登记到 ref 供卸载清理
   const listRef = useRef(null)
 
@@ -242,7 +245,8 @@ export default function Notifications() {
         <span className="ml-auto text-xs text-zinc-500 dark:text-zinc-400">共 {items.length} 条 · 点击组头可折叠</span>
       </BentoCard>
 
-      {/* 分组列表：宽屏左右两列（高优先级在左），各组独立折叠 + 分页 */}
+      {/* 分组列表：宽屏左右两列（高优先级在左），各组独立折叠 + 分页。
+          卡片按内容高度排布，不强制等高，避免短组被长组拉出一屏空白。 */}
       <div ref={listRef} className="min-w-0">
       {loading ? (
         <Spinner label="加载通知…" />
@@ -253,13 +257,13 @@ export default function Notifications() {
           {unreadOnly ? '没有未读通知' : '暂无通知 — 镜像远端摘要变化时会在这里生成提醒'}
         </div>
       ) : (
-        /* 两栏等高对齐：去掉 items-start 让卡片等高，底部页脚区保持在同一水平线 */
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           {grouped.map((g) => (
             <NotifGroup
               key={g.key}
               group={g}
               page={pages[g.key]}
+              pageSize={pageSize}
               collapsed={collapsed[g.key]}
               onToggle={() => setCollapsed((prev) => ({ ...prev, [g.key]: !prev[g.key] }))}
               onPage={goPage(g.key)}
@@ -313,15 +317,15 @@ export default function Notifications() {
 }
 
 /* 单个分组：容器 + divide-y 行式列表（不嵌套卡片，规范规则 G） */
-function NotifGroup({ group, page, collapsed, onToggle, onPage, onMarkRead }) {
+function NotifGroup({ group, page, pageSize, collapsed, onToggle, onPage, onMarkRead }) {
   const total = group.list.length
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
   const cur = Math.min(page, totalPages)
-  const pageItems = group.list.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE)
+  const pageItems = group.list.slice((cur - 1) * pageSize, cur * pageSize)
 
   return (
-    /* 展开时随行等高（两栏底部对齐）；折叠后 self-start 缩回自身内容高度，不拉伸成空白大卡 */
-    <section className={`flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 ${collapsed ? 'self-start' : ''}`}>
+    /* 卡片按自身内容高度收缩（不拉伸成等高空白卡） */
+    <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
       {/* 组头：图标 + 标题 + 计数 + 折叠 */}
       <button
         onClick={onToggle}
@@ -346,12 +350,12 @@ function NotifGroup({ group, page, collapsed, onToggle, onPage, onMarkRead }) {
 
       {!collapsed && (
         total === 0 ? (
-          <div className="flex flex-1 items-center justify-center border-t border-zinc-100 px-4 py-6 text-center text-sm text-zinc-500 md:px-5 dark:border-zinc-800 dark:text-zinc-400">
+          <div className="flex items-center justify-center border-t border-zinc-100 px-4 py-5 text-center text-sm text-zinc-500 md:px-5 dark:border-zinc-800 dark:text-zinc-400">
             本组暂无通知
           </div>
         ) : (
           <>
-            <ul className="flex-1 divide-y divide-zinc-100 dark:divide-zinc-800">
+            <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {pageItems.map((n) => (
                 <li key={n.id} className="flex items-start gap-2 px-3 py-2 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
                   <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? 'bg-zinc-300 dark:bg-zinc-600' : group.rowAccent}`} />
@@ -399,14 +403,12 @@ function NotifGroup({ group, page, collapsed, onToggle, onPage, onMarkRead }) {
                 </li>
               ))}
             </ul>
-            {/* 底部页脚：两条目数超一页才出现分页条；单页时展示等高的提示条，保证两栏页脚对齐 */}
-            <div className="mt-auto border-t border-zinc-100 px-3 py-2 dark:border-zinc-800">
-              {total > PAGE_SIZE ? (
-                <Pagination page={cur} total={total} pageSize={PAGE_SIZE} onChange={onPage} />
+            {/* 底部页脚：仅多页时出现分页条，单页只留一行计数 */}
+            <div className="border-t border-zinc-100 px-3 py-2 dark:border-zinc-800">
+              {total > pageSize ? (
+                <Pagination page={cur} total={total} pageSize={pageSize} onChange={onPage} />
               ) : (
-                <p className="flex h-10 items-center justify-center text-xs text-zinc-500 dark:text-zinc-400">
-                  共 {total} 条 · 单页展示
-                </p>
+                <p className="flex h-9 items-center text-xs text-zinc-500 dark:text-zinc-400">共 {total} 条</p>
               )}
             </div>
           </>

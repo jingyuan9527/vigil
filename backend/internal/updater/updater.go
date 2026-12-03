@@ -130,7 +130,7 @@ func (u *Updater) Run(ctx context.Context) bool {
 			log.Printf("container target %q no longer exists, skipping", t.Name)
 			continue
 		}
-		_ = u.updateOne(ctx, c)
+		_ = u.updateOne(ctx, c, "")
 	}
 
 	return true
@@ -256,6 +256,12 @@ func (u *Updater) CanManage() bool { return u.selfID != "" }
 // UpdateOne 手动更新单个容器（绕过目标模式的 auto 限制，但仍要求容器存在）。
 // 同步执行，供测试与需要等待结果的调用方使用。
 func (u *Updater) UpdateOne(ctx context.Context, name string) bool {
+	return u.UpdateOneWithImage(ctx, name, "")
+}
+
+// UpdateOneWithImage 同 UpdateOne，但允许指定目标镜像引用（如 nginx:1.27）。
+// imageRef 为空时沿用容器当前引用，行为与自动更新一致。
+func (u *Updater) UpdateOneWithImage(ctx context.Context, name, imageRef string) bool {
 	if u.docker == nil || u.store == nil {
 		return false
 	}
@@ -264,12 +270,17 @@ func (u *Updater) UpdateOne(ctx context.Context, name string) bool {
 	}
 	defer u.running.Store(false)
 	u.ReapStale()
-	return u.runByName(ctx, name)
+	return u.runByName(ctx, name, imageRef)
 }
 
 // StartOne 先抢占单飞锁，再异步执行手动更新；返回 false 表示已有任务在跑。
 // API 用它避免「已返回 202，但 goroutine 里抢锁失败静默不执行」。
 func (u *Updater) StartOne(ctx context.Context, name string) bool {
+	return u.StartOneWithImage(ctx, name, "")
+}
+
+// StartOneWithImage 同 StartOne，但可指定目标镜像引用；用于「更新到指定 tag」。
+func (u *Updater) StartOneWithImage(ctx context.Context, name, imageRef string) bool {
 	if u.docker == nil || u.store == nil {
 		return false
 	}
@@ -284,12 +295,12 @@ func (u *Updater) StartOne(ctx context.Context, name string) bool {
 			}
 		}()
 		u.ReapStale()
-		u.runByName(ctx, name)
+		u.runByName(ctx, name, imageRef)
 	}()
 	return true
 }
 
-func (u *Updater) runByName(ctx context.Context, name string) bool {
+func (u *Updater) runByName(ctx context.Context, name, imageRef string) bool {
 	defer u.trimHistory()
 	containers, err := u.docker.ListContainers(ctx, true)
 	if err != nil {
@@ -298,7 +309,7 @@ func (u *Updater) runByName(ctx context.Context, name string) bool {
 	}
 	for _, c := range containers {
 		if c.Name == name {
-			_ = u.updateOne(ctx, c)
+			_ = u.updateOne(ctx, c, imageRef)
 			return true
 		}
 	}
@@ -307,8 +318,10 @@ func (u *Updater) runByName(ctx context.Context, name string) bool {
 }
 
 // updateOne 完成一个容器的「检查 → 拉取 → 重建」流程。
+// imageRefOverride 非空表示用户显式指定了目标引用：跳过远端摘要比对，
+// 直接以该引用拉取并重建，重建后容器的镜像引用即为该值。
 // 返回错误仅用于日志/测试；Run 会继续处理后续容器。
-func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary) error {
+func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imageRefOverride string) error {
 	if !u.CanManage() {
 		log.Printf("skip container %q: self container id undetected", c.Name)
 		return nil
@@ -347,29 +360,38 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary) erro
 	}
 
 	imageRef := stringValue(cfg["Image"])
-	if imageRef == "" {
+	pinned := imageRefOverride != ""
+	if pinned {
+		// 用户显式指定目标引用：以用户意图为准，重建后的容器改用该引用。
+		imageRef = imageRefOverride
+		cfg["Image"] = imageRef
+	} else if imageRef == "" {
 		imageRef = c.Image
 	}
-	if imageRef == "" || isDigestRef(imageRef) {
+	if imageRef == "" || (!pinned && isDigestRef(imageRef)) {
 		log.Printf("skip container %q: image reference %q is empty or digest-pinned", c.Name, imageRef)
 		return nil
 	}
-	reg := u.reg.Load()
-	if reg == nil {
-		log.Printf("skip container %q: registry client unavailable", c.Name)
-		return nil
-	}
-	ref := registry.ParseRef(imageRef)
-	remote, err := reg.ManifestDigest(ctx, ref)
-	if err != nil {
-		// 检查阶段容器未被改动，不推送高优先级告警，避免 registry 故障时每周期刷屏。
-		u.recordFailure(c, imageRef, insp.Image, "check", err, notification.RollbackNone, false, "", "")
-		return err
-	}
-	if remote == "" {
-		err = fmt.Errorf("registry returned empty digest")
-		u.recordFailure(c, imageRef, insp.Image, "check", err, notification.RollbackNone, false, "", "")
-		return err
+	// 指定引用时无需注册表：拉取的 tag 本身就是目标，摘要一致性由 Docker 保证。
+	remote := ""
+	if !pinned {
+		reg := u.reg.Load()
+		if reg == nil {
+			log.Printf("skip container %q: registry client unavailable", c.Name)
+			return nil
+		}
+		var err error
+		remote, err = reg.ManifestDigest(ctx, registry.ParseRef(imageRef))
+		if err != nil {
+			// 检查阶段容器未被改动，不推送高优先级告警，避免 registry 故障时每周期刷屏。
+			u.recordFailure(c, imageRef, insp.Image, "check", err, notification.RollbackNone, false, "", "")
+			return err
+		}
+		if remote == "" {
+			err = fmt.Errorf("registry returned empty digest")
+			u.recordFailure(c, imageRef, insp.Image, "check", err, notification.RollbackNone, false, "", "")
+			return err
+		}
 	}
 
 	local, ierr := u.docker.InspectImage(ctx, imageRef)
@@ -378,7 +400,7 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary) erro
 		local = &docker.ImageInspect{}
 	}
 	localDigest, localSet := digestInfo(local.RepoDigests)
-	if localSet[normalizeDigest(remote)] {
+	if !pinned && localSet[normalizeDigest(remote)] {
 		return nil
 	}
 
@@ -418,7 +440,7 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary) erro
 		_ = u.store.FinishContainerUpdate(updateID, models.ContainerUpdateSkipped, "镜像未变化", newDigest, newImageID)
 		return nil
 	}
-	if newDigest == "" || !digestInfoSet(newLocal.RepoDigests)[normalizeDigest(remote)] {
+	if !pinned && (newDigest == "" || !digestInfoSet(newLocal.RepoDigests)[normalizeDigest(remote)]) {
 		// 拉取结果与 registry 判定不一致：可能是镜像代理滞后或供应链替换，不能继续重建。
 		err := fmt.Errorf("pulled image digest %q does not match registry %q", newDigest, remote)
 		u.finishFailure(updateID, c.Name, imageRef, "verify", err, notification.RollbackNone, true, newDigest, newImageID)

@@ -76,7 +76,7 @@ export const api = {
   containers: () => getJSON('/containers'),
   monitor: () => getJSON('/monitor'),
   saveContainerTargets: (targets) => putJSON('/containers/targets', { targets }),
-  updateContainer: (name) => postJSON('/containers/' + encodeURIComponent(name) + '/update'),
+  updateContainer: (name, image) => postJSON('/containers/' + encodeURIComponent(name) + '/update', image ? { image } : undefined),
   containerUpdates: (limit = 50) => getJSON('/container-updates?limit=' + limit),
   channels: () => getJSON('/channels'),
   createChannel: (ch) => postJSON('/channels', ch),

@@ -206,8 +206,8 @@ export default function Layout() {
       </header>
 
       {/* 主内容 */}
-      <main className="min-h-0 flex-1 overflow-y-auto px-3 pb-20 pt-3 md:px-4 lg:px-5 lg:pb-4 lg:pt-4">
-        <div className="mx-auto flex min-h-full max-w-[1440px] flex-col">
+      <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-20 pt-3 md:px-4 lg:px-5 lg:pb-4 lg:pt-4">
+        <div className="mx-auto flex min-h-full w-full min-w-0 max-w-[1440px] flex-col">
           {/* 桌面：最近扫描 + 扫描/主题（移动端已在顶栏） */}
           <div className="mb-4 hidden shrink-0 items-center justify-between gap-3 rounded-2xl border border-zinc-100 bg-white px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-900 lg:flex">
             <div className="flex min-w-0 items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400" title={scanFull}>
@@ -232,7 +232,7 @@ export default function Layout() {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1">
+          <div className="min-h-0 min-w-0 flex-1">
             <Outlet context={{ refreshNotifs: refresh, navigate, dashboardRefresh: useAuth().dashboardRefresh }} />
           </div>
         </div>

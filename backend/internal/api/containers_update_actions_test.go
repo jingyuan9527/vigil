@@ -382,6 +382,34 @@ func TestContainerUpdateActionAcceptsRunningContainer(t *testing.T) {
 	}
 }
 
+func TestContainerUpdateActionValidatesImageRef(t *testing.T) {
+	a, _, stub, _ := newUpdateAPI(t)
+	stub.setContainers(runningContainer("abcdef012345", "nginx"))
+
+	for _, ref := range []string{"bad image", "nginx:", "nginx//app", strings.Repeat("a", 256)} {
+		payload := fmt.Sprintf(`{"image":%q}`, ref)
+		rr := doContainerAction(a, http.MethodPost, "/api/containers/nginx/update", payload)
+		if rr.Code != http.StatusBadRequest {
+			t.Fatalf("image=%q status=%d body=%s, want 400", ref, rr.Code, rr.Body.String())
+		}
+	}
+
+	rr := doContainerAction(a, http.MethodPost, "/api/containers/nginx/update", `{"image":"nginx:1.27"}`)
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("status=%d body=%s, want 202", rr.Code, rr.Body.String())
+	}
+	var body struct {
+		Name  string `json:"name"`
+		Image string `json:"image"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Name != "nginx" || body.Image != "nginx:1.27" {
+		t.Fatalf("body=%+v, want nginx / nginx:1.27", body)
+	}
+}
+
 func TestContainerUpdatesLimitReturnsNewest(t *testing.T) {
 	a, st, _, _ := newUpdateAPI(t)
 	for i := 0; i < 5; i++ {

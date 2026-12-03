@@ -9,7 +9,8 @@ import StatusBadge from '../components/StatusBadge'
 import Switch from '../components/Switch'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { useToast } from '../components/Toast'
-import { BTN_SECONDARY, BTN_SOLID, DENSE_ROW, ICON_BTN } from '../components/ui'
+import usePageSize from '../hooks/usePageSize'
+import { BTN_SECONDARY, BTN_SOLID, DENSE_ROW, FIELD_BASE, ICON_BTN, INPUT_CLS } from '../components/ui'
 
 const STATE_LABELS = {
   running: '运行中',
@@ -22,8 +23,35 @@ const STATE_LABELS = {
   missing: '不存在',
 }
 
-const PAGE_SIZE = 20
 const PENDING_TIMEOUT_MS = 180_000
+const TAG_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/
+const REF_RE = /^[A-Za-z0-9][A-Za-z0-9._\-/:@]*$/
+
+// 拆分镜像引用：registry:5000/app:tag → { repo: 'registry:5000/app', tag: 'tag' }。
+// 无显式 tag 时按 Docker 语义视为 latest。
+function splitRef(ref) {
+  const clean = (ref || '').trim()
+  const at = clean.indexOf('@')
+  const base = at >= 0 ? clean.slice(0, at) : clean
+  const slash = base.lastIndexOf('/')
+  const colon = base.lastIndexOf(':')
+  if (colon > slash) return { repo: base.slice(0, colon), tag: base.slice(colon + 1) }
+  return { repo: base, tag: 'latest' }
+}
+
+function buildTargetRef(c, mode, tag, full) {
+  if (mode === 'ref') return (full || '').trim()
+  return `${splitRef(c?.image).repo}:${(tag || '').trim() || 'latest'}`
+}
+
+function isValidTargetRef(ref, mode) {
+  if (!ref) return false
+  if (mode === 'ref') return REF_RE.test(ref) && !/[:/@.]$/.test(ref) && !ref.includes('//')
+  return TAG_RE.test(ref.slice(ref.lastIndexOf(':') + 1))
+}
+
+const PAGE_ROW_HEIGHT = 50
+const UPDATE_PREVIEW = 8
 
 function StateBadge({ state }) {
   const tone =
@@ -73,10 +101,16 @@ export default function Containers() {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [saving, setSaving] = useState(false)
-  const [confirmName, setConfirmName] = useState('')
+  const [updateTarget, setUpdateTarget] = useState(null) // 正在确认「立即更新」的容器
+  const [updateMode, setUpdateMode] = useState('tag') // tag：只改标签；ref：完整镜像引用
+  const [tagInput, setTagInput] = useState('')
+  const [refInput, setRefInput] = useState('')
   const [pending, setPending] = useState(null) // { name, since }
   const [expanded, setExpanded] = useState('')
   const [batchMode, setBatchMode] = useState('notify')
+  const [allUpdates, setAllUpdates] = useState(false)
+  // 条数跟随视口高度：一屏内放下整页容器与分页条，不用滚动才能翻页。
+  const pageSize = usePageSize({ rowHeight: PAGE_ROW_HEIGHT, chrome: 320, min: 5, max: 18, mobileScale: 1.75 })
 
   const load = useCallback(async (syncDraft = true) => {
     try {
@@ -142,9 +176,9 @@ export default function Containers() {
   }, [data, search])
 
   // 分页只切视图，不改 draft：翻页不会丢掉未保存的容器配置。
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, totalPages)
-  const pageItems = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+  const pageItems = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize)
   const selectable = pageItems.filter((c) => !c.self && data?.docker_available !== false)
   const allSelected = selectable.length > 0 && selectable.every((c) => !!draft[c.name])
 
@@ -159,7 +193,8 @@ export default function Containers() {
       (u) => u.container_name === pending.name && new Date(u.started_at).getTime() >= pending.since - 5000,
     )
     if (rec && rec.status !== 'running') {
-      toast(rec.status === 'success' ? 'success' : 'error', `${pending.name} 更新${statusLabel(rec.status)}`)
+      const tone = rec.status === 'success' ? 'success' : rec.status === 'skipped' ? 'info' : 'error'
+      toast(tone, `${pending.name} 更新${statusLabel(rec.status)}`)
       setPending(null)
       return
     }
@@ -221,14 +256,25 @@ export default function Containers() {
     }
   }
 
+  const openUpdate = (c) => {
+    const { tag } = splitRef(c.image)
+    setUpdateTarget(c)
+    setUpdateMode('tag')
+    setTagInput(tag)
+    setRefInput(c.image || '')
+  }
+
+  const targetRef = buildTargetRef(updateTarget, updateMode, tagInput, refInput)
+  const refValid = isValidTargetRef(targetRef, updateMode)
+
   const startUpdate = async () => {
-    const name = confirmName
-    setConfirmName('')
-    if (!name) return
-    setPending({ name, since: Date.now() })
+    const c = updateTarget
+    if (!c || !refValid) return
+    setUpdateTarget(null)
+    setPending({ name: c.name, since: Date.now() })
     try {
-      await api.updateContainer(name)
-      toast('info', `${name} 已开始更新，完成后会在本页显示结果`)
+      await api.updateContainer(c.name, targetRef)
+      toast('info', `${c.name} 已开始更新到 ${targetRef}，完成后会在本页显示结果`)
       await load(false)
     } catch (e) {
       console.error('start container update failed', e)
@@ -244,7 +290,7 @@ export default function Containers() {
     <div className="flex flex-col gap-3">
       <PageHeader
         title="容器"
-        description="勾选用于自动更新配置；不勾选也可手动「立即更新」。按 / 聚焦搜索。"
+        description="勾选用于自动更新配置；「立即更新」可指定镜像标签。按 / 聚焦搜索。"
         actions={
           <>
             <input
@@ -348,7 +394,7 @@ export default function Containers() {
                           {isPending && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">更新中…</span>}
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex w-full shrink-0 items-center justify-end gap-1.5 sm:w-auto">
                           {selected && (
                             <div className="flex rounded-lg bg-zinc-100 p-0.5 dark:bg-zinc-800" role="group" aria-label={`${c.name} 更新模式`}>
                               {[{ key: 'notify', label: '仅通知' }, { key: 'auto', label: '自动更新' }].map((m) => (
@@ -375,7 +421,7 @@ export default function Containers() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => setConfirmName(c.name)}
+                            onClick={() => openUpdate(c)}
                             disabled={disabled || c.state !== 'running' || !!isPending}
                             className={BTN_SOLID}
                           >
@@ -412,7 +458,7 @@ export default function Containers() {
               )}
             </div>
 
-            {filtered.length > PAGE_SIZE && (
+            {filtered.length > pageSize && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
                 <span className="text-xs text-zinc-500 dark:text-zinc-400">
                   共 {filtered.length} 个容器 · 第 {currentPage} / {totalPages} 页
@@ -455,7 +501,7 @@ export default function Containers() {
               <div className="py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">还没有容器更新记录。</div>
             ) : (
               <div className="mt-1">
-                {updates.map((u) => (
+                {(allUpdates ? updates : updates.slice(0, UPDATE_PREVIEW)).map((u) => (
                   <div key={u.id} className={`${DENSE_ROW} flex-wrap gap-y-1 py-2`}>
                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusTone(u.status)}`}>{statusLabel(u.status)}</span>
                     <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">{u.container_name}</span>
@@ -469,6 +515,15 @@ export default function Containers() {
                     )}
                   </div>
                 ))}
+                {updates.length > UPDATE_PREVIEW && (
+                  <button
+                    type="button"
+                    onClick={() => setAllUpdates((v) => !v)}
+                    className="mt-2 w-full rounded-lg border border-zinc-200 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  >
+                    {allUpdates ? '收起' : `展开全部 ${updates.length} 条`}
+                  </button>
+                )}
               </div>
             )}
           </BentoCard>
@@ -486,14 +541,86 @@ export default function Containers() {
       </div>
 
       <ConfirmDialog
-        open={!!confirmName}
-        title={`立即更新 ${confirmName}？`}
-        description="Vigil 会拉取最新镜像、停止并重建该容器，期间服务会短暂中断；失败时会自动回滚。"
+        open={!!updateTarget}
+        title={`更新 ${updateTarget?.name || ''}`}
+        description="会拉取指定镜像、停止并重建该容器，期间服务短暂中断；成功后容器改用该引用，失败自动回滚。"
         confirmText="开始更新"
+        confirmDisabled={!refValid}
         danger
-        onCancel={() => setConfirmName('')}
+        onCancel={() => setUpdateTarget(null)}
         onConfirm={startUpdate}
-      />
+      >
+        <div className="mt-4 space-y-2">
+          <div className="flex items-baseline justify-between gap-3 text-xs">
+            <span className="shrink-0 text-zinc-500 dark:text-zinc-400">当前引用</span>
+            <span className="truncate font-mono text-zinc-700 dark:text-zinc-300" title={updateTarget?.image}>
+              {updateTarget?.image || '未知'}
+            </span>
+          </div>
+
+          {updateMode === 'tag' ? (
+            <>
+              <label htmlFor="update-tag" className="block text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                目标标签
+              </label>
+              <div className="flex items-stretch gap-1.5">
+                <span
+                  className="flex max-w-[55%] shrink-0 items-center rounded-lg bg-zinc-100 px-2 font-mono text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+                  title={splitRef(updateTarget?.image).repo}
+                >
+                  <span className="truncate">{splitRef(updateTarget?.image).repo}:</span>
+                </span>
+                <input
+                  id="update-tag"
+                  value={tagInput}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  placeholder="1.27"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={!refValid}
+                  className={`${FIELD_BASE} min-w-0 flex-1 font-mono`}
+                />
+              </div>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">示例 1.27 / alpine；留空按 latest 处理。</p>
+            </>
+          ) : (
+            <>
+              <label htmlFor="update-ref" className="block text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                完整镜像引用
+              </label>
+              <input
+                id="update-ref"
+                value={refInput}
+                onChange={(e) => setRefInput(e.target.value)}
+                placeholder="ghcr.io/org/app:v2"
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={!refValid}
+                className={`${INPUT_CLS} font-mono`}
+              />
+            </>
+          )}
+
+          {!refValid && (
+            <p className="text-[11px] text-rose-500 dark:text-rose-400">
+              {updateMode === 'tag' ? '标签只能包含字母、数字、点、下划线与短横线' : '请填写合法的镜像引用'}
+            </p>
+          )}
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => setUpdateMode((m) => (m === 'tag' ? 'ref' : 'tag'))}
+              className="shrink-0 text-[11px] text-blue-600 hover:underline dark:text-blue-400"
+            >
+              {updateMode === 'tag' ? '改用完整镜像引用' : '只改标签'}
+            </button>
+            <span className="min-w-0 truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400" title={targetRef}>
+              将拉取 {targetRef || '—'}
+            </span>
+          </div>
+        </div>
+      </ConfirmDialog>
     </div>
   )
 }

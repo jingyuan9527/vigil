@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import PageHeader from '../components/PageHeader'
 import Spinner from '../components/Spinner'
@@ -8,7 +8,7 @@ import ChannelManager from '../components/ChannelManager'
 import MCPKeyManager from '../components/MCPKeyManager'
 import { useToast } from '../components/Toast'
 import Icon from '../components/Icon'
-import { FIELD_BASE, INPUT_CLS, INPUT_ERR_CLS } from '../components/ui'
+import { INPUT_CLS, INPUT_ERR_CLS } from '../components/ui'
 
 // 间隔单位与秒数的换算（展示层概念，落库仍是秒）
 const INTERVAL_UNITS = [
@@ -16,6 +16,22 @@ const INTERVAL_UNITS = [
   { label: '分钟', sec: 60 },
   { label: '小时', sec: 3600 },
   { label: '天', sec: 86400 },
+]
+
+// 常用间隔直接给预设，避免每次都要填数字 + 选单位。
+const INTERVAL_PRESETS = [
+  { label: '15 分钟', sec: 900 },
+  { label: '1 小时', sec: 3600 },
+  { label: '6 小时', sec: 21600 },
+  { label: '12 小时', sec: 43200 },
+  { label: '24 小时', sec: 86400 },
+  { label: '关闭', sec: 0 },
+]
+
+const TABS = [
+  { key: 'basic', label: '基础' },
+  { key: 'channels', label: '通知渠道' },
+  { key: 'mcp', label: 'MCP 接入' },
 ]
 
 function splitInterval(sec) {
@@ -50,17 +66,29 @@ function parseDailyTime(s) {
   return { hour: h, minute: min }
 }
 
+const SCAN_KEYS = ['scan_mode', 'scan_daily_time', 'scan_interval']
+const DEMO_KEYS = ['disable_default_watch']
+const CLEANUP_KEYS = ['auto_update_cleanup']
+const REGISTRY_INSECURE_KEYS = ['registry_insecure']
+const REGISTRY_MIRROR_KEYS = ['registry_mirror']
+
+const MIRROR_RE = /^[a-zA-Z0-9][a-zA-Z0-9.-]*(:\d{1,5})?$/
+
+// 紧凑输入框：自带内边距，配合固定高度使用（FIELD_BASE 的 py-2.5 会撑破 h-9）
+const COMPACT_FIELD =
+  'rounded-lg border border-zinc-200 bg-zinc-50 px-2 text-sm text-zinc-900 outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100'
+
 function TimeSelect({ value, onChange }) {
   const t = parseDailyTime(value) || { hour: 0, minute: 0 }
   const pick = (part, v) =>
     onChange(`${pad2(part === 'hour' ? v : t.hour)}:${pad2(part === 'minute' ? v : t.minute)}`)
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-3">
-      <div className="inline-flex items-center gap-0.5 rounded-xl border border-zinc-200 bg-zinc-50 py-1.5 pl-2.5 pr-1.5 dark:border-zinc-700 dark:bg-zinc-800">
-        <svg className="mr-0.5 h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="inline-flex items-center gap-0.5 rounded-lg border border-zinc-200 bg-zinc-50 py-1 pl-2 pr-1 dark:border-zinc-700 dark:bg-zinc-800">
+        <svg className="mr-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
         </svg>
-        <select aria-label="小时" value={t.hour} onChange={(e) => pick('hour', Number(e.target.value))} className="w-14 cursor-pointer bg-transparent py-1 text-center text-sm font-medium text-zinc-900 outline-none dark:text-zinc-100">
+        <select aria-label="小时" value={t.hour} onChange={(e) => pick('hour', Number(e.target.value))} className="w-12 cursor-pointer bg-transparent py-1 text-center text-sm font-medium tabular-nums text-zinc-900 outline-none dark:text-zinc-100">
           {HOUR_GROUPS.map((g) => (
             <optgroup key={g.label} label={g.label}>
               {Array.from({ length: g.end - g.start + 1 }, (_, i) => g.start + i).map((h) => (
@@ -70,70 +98,51 @@ function TimeSelect({ value, onChange }) {
           ))}
         </select>
         <span className="select-none pb-0.5 text-sm font-semibold text-zinc-500 dark:text-zinc-400">:</span>
-        <select aria-label="分钟" value={t.minute} onChange={(e) => pick('minute', Number(e.target.value))} className="w-14 cursor-pointer bg-transparent py-1 text-center text-sm font-medium text-zinc-900 outline-none dark:text-zinc-100">
+        <select aria-label="分钟" value={t.minute} onChange={(e) => pick('minute', Number(e.target.value))} className="w-12 cursor-pointer bg-transparent py-1 text-center text-sm font-medium tabular-nums text-zinc-900 outline-none dark:text-zinc-100">
           {Array.from({ length: 60 }, (_, i) => (
             <option key={i} value={i}>{pad2(i)}</option>
           ))}
         </select>
       </div>
-      <span className="text-xs text-zinc-500 dark:text-zinc-400">每天在该时刻扫描一次（服务器本地时区）</span>
+      <span className="text-xs text-zinc-500 dark:text-zinc-400">服务器本地时区</span>
     </div>
   )
 }
 
-const SCAN_KEYS = ['scan_mode', 'scan_daily_time', 'scan_interval']
-const DEMO_KEYS = ['disable_default_watch']
-const CLEANUP_KEYS = ['auto_update_cleanup']
-const REGISTRY_INSECURE_KEYS = ['registry_insecure']
-const REGISTRY_MIRROR_KEYS = ['registry_mirror']
-
-const MIRROR_RE = /^[a-zA-Z0-9][a-zA-Z0-9.-]*(:\d{1,5})?$/
-
-// 左侧分组导航定义：分组 + 图标 + 标题，点选切换右侧面板
-const GROUPS = [
-  { key: 'scan', label: '扫描计划', desc: '扫描模式与间隔' },
-  { key: 'container', label: '容器更新', desc: '自动更新与清理' },
-  { key: 'registry', label: '注册表', desc: '私有仓库与镜像加速' },
-  { key: 'channels', label: '通知渠道', desc: '钉钉 / 企微 / 飞书等' },
-  { key: 'mcp', label: 'MCP 接入', desc: '供 AI 助手访问' },
-]
-
-function GroupIcon({ name }) {
-  const common = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }
-  switch (name) {
-    case 'scan':
-      return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-    case 'container':
-      return <svg {...common}><rect x="3" y="4" width="18" height="6" rx="1.5" /><rect x="3" y="14" width="18" height="6" rx="1.5" /><path d="M7 7h.01M7 17h.01" /></svg>
-    case 'registry':
-      return <svg {...common}><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5" /><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></svg>
-    case 'channels':
-      return <svg {...common}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
-    case 'mcp':
-      return <svg {...common}><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8" /></svg>
-    default:
-      return null
-  }
-}
-
-function DirtyPill() {
+function Card({ title, hint, right, children }) {
   return (
-    <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">已修改</span>
-  )
-}
-
-function Row({ title, desc, children, changed, dirtyKeys }) {
-  return (
-    <div className={`flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-3 py-2.5 last:border-b-0 dark:border-zinc-800 ${changed(dirtyKeys) ? 'bg-amber-50/60 dark:bg-amber-500/5' : ''}`}>
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{title}</span>
-          {changed(dirtyKeys) && <DirtyPill />}
+    <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <header className="flex items-center justify-between gap-3 border-b border-zinc-100 px-3 py-2 dark:border-zinc-800">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{title}</h2>
+          {hint && <p className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400">{hint}</p>}
         </div>
-        {desc && <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">{desc}</div>}
-      </div>
+        <span className="flex shrink-0 items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">{right}</span>
+      </header>
       {children}
+    </section>
+  )
+}
+
+function Row({ title, hint, children }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-zinc-100 px-3 py-2.5 first:border-t-0 dark:border-zinc-800">
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{title}</div>
+        {hint && <p className="mt-0.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">{hint}</p>}
+      </div>
+      <div className="shrink-0">{children}</div>
     </div>
+  )
+}
+
+function DirtyDot({ show }) {
+  if (!show) return null
+  return (
+    <span className="flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+      未保存
+    </span>
   )
 }
 
@@ -143,17 +152,16 @@ export default function Settings() {
   const [saved, setSaved] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [loadError, setLoadError] = useState(false)
   const [intervalDraft, setIntervalDraft] = useState({ v: 1, unit: 3600 })
   const [planError, setPlanError] = useState('')
   const [mirrorError, setMirrorError] = useState('')
-  const [active, setActive] = useState('scan')
+  const [tab, setTab] = useState('basic')
+  const [customOpen, setCustomOpen] = useState(false)
 
   const syncDraft = (sec) => setIntervalDraft(splitInterval(sec))
 
   const loadSettings = async () => {
     setLoading(true)
-    setLoadError(false)
     try {
       const s = await api.settings()
       setForm(s)
@@ -162,7 +170,7 @@ export default function Settings() {
       setPlanError('')
       setMirrorError('')
     } catch {
-      setLoadError(true)
+      setForm(null)
     } finally {
       setLoading(false)
     }
@@ -193,7 +201,7 @@ export default function Settings() {
   const validate = () => {
     let ok = true
     if ((form.scan_mode || 'interval') === 'interval' && form.scan_interval > 0 && form.scan_interval < 30) {
-      setPlanError('自动扫描间隔至少 30 秒（填 0 可关闭自动扫描）')
+      setPlanError('自动扫描间隔至少 30 秒（选「关闭」可停用）')
       ok = false
     } else {
       setPlanError('')
@@ -208,8 +216,7 @@ export default function Settings() {
     return ok
   }
 
-  const onSave = async (e) => {
-    e.preventDefault()
+  const save = async () => {
     if (!validate()) { toast('error', '请先修正标红的配置项'); return }
     setSaving(true)
     try {
@@ -225,170 +232,204 @@ export default function Settings() {
     }
   }
 
-  // 每个分组是否有未保存改动（用于左侧导航角标）
-  const groupDirty = useMemo(() => {
-    if (!form || !saved) return {}
-    const map = {
-      scan: SCAN_KEYS,
-      container: CLEANUP_KEYS,
-      registry: [...REGISTRY_INSECURE_KEYS, ...REGISTRY_MIRROR_KEYS],
-    }
-    const out = {}
-    for (const [g, keys] of Object.entries(map)) out[g] = keys.some((k) => form[k] !== saved[k])
-    return out
-  }, [form, saved])
-
   if (loading) return <Spinner label="加载设置…" />
   if (!form) return <ErrorState message="设置加载失败" onRetry={loadSettings} />
 
+  const intervalMode = (form.scan_mode || 'interval') === 'interval'
+  const planSummary = intervalMode
+    ? form.scan_interval > 0 ? `每 ${humanInterval(form.scan_interval)}` : '已关闭自动扫描'
+    : `每天 ${form.scan_daily_time || '--:--'}`
+  const isPreset = INTERVAL_PRESETS.some((p) => p.sec === form.scan_interval)
+  const showCustom = customOpen || !isPreset
+
   return (
-    <div className="flex flex-col gap-3">
-      <PageHeader title="设置" description="按分类管理运行参数，改动点击「保存设置」后持久化。" />
+    <div className={`flex flex-col gap-3 ${dirty ? 'pb-12' : ''}`}>
+      <PageHeader title="设置" description="改动即时校验，保存后生效。" />
 
-      <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex flex-col lg:flex-row">
-          {/* 左侧分组导航 */}
-          <nav className="shrink-0 border-b border-zinc-100 lg:w-56 lg:border-b-0 lg:border-r dark:border-zinc-800">
-            <div className="flex gap-1 overflow-x-auto p-2 lg:flex-col lg:gap-1.5 lg:p-3">
-              {GROUPS.map((g) => {
-                const isActive = active === g.key
-                return (
+      {/* 顶层只分三类：基础参数 / 通知渠道 / MCP 接入 */}
+      <div className="inline-flex self-start gap-0.5 overflow-x-auto rounded-xl border border-zinc-200 bg-zinc-100 p-0.5 dark:border-zinc-800 dark:bg-zinc-800">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            aria-pressed={tab === t.key}
+            className={`h-9 shrink-0 rounded-lg px-3.5 text-xs font-medium transition-colors ${tab === t.key ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100' : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
+          >
+            {t.label}
+            {t.key === 'basic' && dirty && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-500 align-middle" />}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'basic' && (
+        <div className="flex flex-col gap-3">
+          <Card title="扫描计划" hint="决定多久检查一次镜像远端摘要" right={<DirtyDot show={changed(SCAN_KEYS)} />}>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2.5">
+              <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">扫描方式</span>
+              <div className="flex rounded-lg bg-zinc-100 p-0.5 dark:bg-zinc-800" role="group" aria-label="扫描方式">
+                {[{ key: 'interval', label: '间隔扫描' }, { key: 'daily', label: '每天定时' }].map((m) => (
                   <button
-                    key={g.key}
+                    key={m.key}
                     type="button"
-                    onClick={() => setActive(g.key)}
-                    className={`flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
-                      isActive
-                        ? 'bg-zinc-100 font-medium text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
-                        : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-200'
-                    }`}
+                    aria-pressed={intervalMode === (m.key === 'interval')}
+                    onClick={() => update({ scan_mode: m.key, scan_daily_time: m.key === 'daily' && !parseDailyTime(form.scan_daily_time) ? '00:00' : form.scan_daily_time })}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${intervalMode === (m.key === 'interval') ? 'bg-white text-zinc-900 dark:bg-zinc-700 dark:text-white' : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
                   >
-                    <span className={isActive ? 'text-blue-600 dark:text-blue-400' : 'text-zinc-500 dark:text-zinc-400'}><GroupIcon name={g.key} /></span>
-                    <span className="whitespace-nowrap">
-                      {g.label}
-                      {groupDirty[g.key] && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-500 align-middle" />}
-                    </span>
+                    {m.label}
                   </button>
-                )
-              })}
-            </div>
-          </nav>
-
-          {/* 右侧面板 */}
-          <div className="min-w-0 flex-1">
-            <form onSubmit={onSave} className="flex flex-col">
-              <div className="flex-1 space-y-2 p-3 lg:p-4">
-                {active === 'scan' && (
-                  <>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">扫描计划</div>
-                    <Row title="扫描计划" desc={form.scan_mode === 'daily' ? `每天 ${form.scan_daily_time || '--:--'} 自动扫描一次` : form.scan_interval > 0 ? `每 ${humanInterval(form.scan_interval)} 自动扫描一次` : '自动扫描已关闭，仍可手动触发'} changed={changed} dirtyKeys={SCAN_KEYS}>
-                      <div className="flex shrink-0 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800" role="tablist" aria-label="扫描模式">
-                        {[{ key: 'interval', label: '间隔扫描' }, { key: 'daily', label: '每天定时' }].map((m) => (
-                          <button key={m.key} type="button" role="tab" aria-selected={(form.scan_mode || 'interval') === m.key} onClick={() => update({ scan_mode: m.key, scan_daily_time: m.key === 'daily' && !parseDailyTime(form.scan_daily_time) ? '00:00' : form.scan_daily_time })} className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${(form.scan_mode || 'interval') === m.key ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100' : 'text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200'}`}>
-                            {m.label}
-                          </button>
-                        ))}
-                      </div>
-                    </Row>
-
-                    <section className="border-b border-zinc-100 px-3 py-2.5 last:border-b-0 dark:border-zinc-800">
-                      {(form.scan_mode || 'interval') === 'daily' ? (
-                        <TimeSelect value={form.scan_daily_time} onChange={(v) => update({ scan_daily_time: v })} />
-                      ) : (
-                        <div className="flex flex-wrap items-center gap-3">
-                          <input type="number" min="0" step="1" aria-label="扫描间隔" value={intervalDraft.v} onChange={(e) => { const v = Math.max(0, parseInt(e.target.value, 10) || 0); setIntervalDraft((d) => ({ ...d, v })); update({ scan_interval: v * intervalDraft.unit }); if (planError) setPlanError('') }} className={`${FIELD_BASE} w-28 text-right tabular-nums ${planError ? INPUT_ERR_CLS : ''}`} />
-                          <select aria-label="间隔单位" value={intervalDraft.unit} onChange={(e) => { const u = Number(e.target.value); const total = intervalDraft.v * intervalDraft.unit; const v = Math.round(total / u); setIntervalDraft({ v, unit: u }); update({ scan_interval: v * u }); if (planError) setPlanError('') }} className={`${FIELD_BASE} w-32 cursor-pointer`}>
-                            {INTERVAL_UNITS.map((u) => (<option key={u.sec} value={u.sec}>{u.label}</option>))}
-                          </select>
-                          <span className="text-xs text-zinc-500 dark:text-zinc-400">设为 0 关闭自动扫描；启用时最小 30 秒</span>
-                        </div>
-                      )}
-                      {planError && (
-                        <p className="mt-2 flex items-center gap-1.5 text-xs text-rose-500">
-                          <Icon name="alert" size={13} strokeWidth={2.4} />
-                          {planError}
-                        </p>
-                      )}
-                    </section>
-
-                    <Row title="演示镜像列表" desc="关闭内置 nginx / redis / postgres 等演示镜像" changed={changed} dirtyKeys={DEMO_KEYS}>
-                      <Switch checked={form.disable_default_watch} onChange={(v) => update({ disable_default_watch: v })} label="切换演示镜像列表" />
-                    </Row>
-                  </>
-                )}
-
-                {active === 'container' && (
-                  <>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">容器更新</div>
-                    <Row title="清理旧镜像" desc="容器重建成功后删除被替换的旧镜像；仍被其它 tag 引用的镜像会保留。" changed={changed} dirtyKeys={CLEANUP_KEYS}>
-                      <Switch checked={form.auto_update_cleanup} onChange={(v) => update({ auto_update_cleanup: v })} label="切换旧镜像清理" />
-                    </Row>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">目标容器在「容器」页勾选；检测与重建复用上方扫描计划。</p>
-                  </>
-                )}
-
-                {active === 'registry' && (
-                  <>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">注册表</div>
-                    <Row title="HTTP 注册表" desc="允许向 http 私有注册表发起请求" changed={changed} dirtyKeys={REGISTRY_INSECURE_KEYS}>
-                      <Switch checked={form.registry_insecure} onChange={(v) => update({ registry_insecure: v })} label="切换 HTTP 注册表" />
-                    </Row>
-                    <section className={`border-b border-zinc-100 px-3 py-2.5 last:border-b-0 dark:border-zinc-800 ${changed(REGISTRY_MIRROR_KEYS) ? 'bg-amber-50/60 dark:bg-amber-500/5' : ''}`}>
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-medium text-zinc-900 dark:text-zinc-100">注册表镜像主机</span>
-                        {changed(REGISTRY_MIRROR_KEYS) && <DirtyPill />}
-                      </div>
-                      <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">非空时所有请求改发往该主机（用于私有仓库或加速镜像）；留空不使用镜像。</div>
-                      <input type="text" placeholder="如 mirror.example.com 或 localhost:5000" aria-label="注册表镜像主机" aria-invalid={!!mirrorError} value={form.registry_mirror ?? ''} onChange={(e) => { update({ registry_mirror: e.target.value }); if (mirrorError) setMirrorError('') }} className={`mt-3 ${INPUT_CLS} ${mirrorError ? INPUT_ERR_CLS : ''}`} />
-                      {mirrorError && (
-                        <p className="mt-1.5 flex items-center gap-1.5 text-xs text-rose-500">
-                          <Icon name="alert" size={13} strokeWidth={2.4} />
-                          {mirrorError}
-                        </p>
-                      )}
-                      <div className="mt-3 space-y-1 text-xs text-zinc-500 dark:text-zinc-400">
-                        <p>· Docker Hub 加速：填写镜像代理域名</p>
-                        <p>· 私有仓库：填写 registry 主机名（如 harbor.example.com）</p>
-                      </div>
-                    </section>
-                  </>
-                )}
-
-                {active === 'channels' && (
-                  <>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">通知渠道</div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">镜像更新时并行推送到所有已启用的渠道，改动随保存即时生效。</p>
-                    <ChannelManager />
-                  </>
-                )}
-
-                {active === 'mcp' && (
-                  <>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">MCP 接入</div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">生成 API Key 供 Claude Desktop、CodeBuddy 等 AI 助手通过 MCP 访问 Vigil。</p>
-                    <MCPKeyManager />
-                  </>
-                )}
+                ))}
               </div>
+            </div>
 
-              {/* 底部保存栏：仅扫描/容器/注册表分组需要（通知与 MCP 独立保存） */}
-              {active !== 'channels' && active !== 'mcp' && (
-                <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-zinc-100 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900 lg:px-4">
-                  <button type="submit" disabled={saving || !dirty} className="inline-flex h-11 items-center justify-center rounded-xl bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60 active:scale-95 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 sm:min-w-36">
-                    {saving ? '保存中…' : '保存设置'}
+            <div className="border-t border-zinc-100 px-3 py-2.5 dark:border-zinc-800">
+              {!intervalMode ? (
+                <TimeSelect value={form.scan_daily_time} onChange={(v) => update({ scan_daily_time: v })} />
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {INTERVAL_PRESETS.map((p) => {
+                    const active = !showCustom && form.scan_interval === p.sec
+                    return (
+                      <button
+                        key={p.sec}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setCustomOpen(false)
+                          syncDraft(p.sec)
+                          update({ scan_interval: p.sec })
+                          if (planError) setPlanError('')
+                        }}
+                        className={`h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors ${active ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900' : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800'}`}
+                      >
+                        {p.label}
+                      </button>
+                    )
+                  })}
+                  <button
+                    type="button"
+                    aria-pressed={showCustom}
+                    onClick={() => setCustomOpen(true)}
+                    className={`h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors ${showCustom ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900' : 'border-dashed border-zinc-300 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-600 dark:text-zinc-300 dark:hover:bg-zinc-800'}`}
+                  >
+                    自定义
                   </button>
-                  {dirty && (
-                    <button type="button" onClick={discard} disabled={saving} className="inline-flex h-11 items-center justify-center rounded-xl border border-zinc-200 px-4 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-60 active:scale-95 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800">放弃更改</button>
-                  )}
-                  <span className={`text-sm ${dirty ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-zinc-500 dark:text-zinc-400'} sm:ml-auto`}>
-                    {dirty ? '有未保存的更改' : '所有更改已保存'}
-                  </span>
+                  <span className="ml-auto text-xs text-zinc-500 dark:text-zinc-400">{planSummary}</span>
                 </div>
               )}
-            </form>
+
+              {intervalMode && showCustom && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    aria-label="扫描间隔"
+                    value={intervalDraft.v}
+                    onChange={(e) => {
+                      const v = Math.max(0, parseInt(e.target.value, 10) || 0)
+                      setIntervalDraft((d) => ({ ...d, v }))
+                      update({ scan_interval: v * intervalDraft.unit })
+                      if (planError) setPlanError('')
+                    }}
+                    className={`${COMPACT_FIELD} h-9 w-20 text-right tabular-nums ${planError ? INPUT_ERR_CLS : ''}`}
+                  />
+                  <select
+                    aria-label="间隔单位"
+                    value={intervalDraft.unit}
+                    onChange={(e) => {
+                      const u = Number(e.target.value)
+                      const total = intervalDraft.v * intervalDraft.unit
+                      const v = Math.round(total / u)
+                      setIntervalDraft({ v, unit: u })
+                      update({ scan_interval: v * u })
+                      if (planError) setPlanError('')
+                    }}
+                    className={`${COMPACT_FIELD} h-9 w-24 cursor-pointer ${planError ? INPUT_ERR_CLS : ''}`}
+                  >
+                    {INTERVAL_UNITS.map((u) => (<option key={u.sec} value={u.sec}>{u.label}</option>))}
+                  </select>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">填 0 关闭；启用时最小 30 秒</span>
+                </div>
+              )}
+
+              {planError && (
+                <p className="mt-1.5 flex items-center gap-1.5 text-xs text-rose-500">
+                  <Icon name="alert" size={13} strokeWidth={2.4} />
+                  {planError}
+                </p>
+              )}
+            </div>
+          </Card>
+
+          <Card title="容器更新" hint="重建成功后是否清理被替换的旧镜像" right={<DirtyDot show={changed(CLEANUP_KEYS) || changed(DEMO_KEYS)} />}>
+            <Row title="清理旧镜像" hint="仍被其它 tag 引用的镜像会保留">
+              <Switch checked={form.auto_update_cleanup} onChange={(v) => update({ auto_update_cleanup: v })} label="切换旧镜像清理" />
+            </Row>
+            <Row title="演示镜像列表" hint="关闭内置 nginx / redis / postgres 等演示项">
+              <Switch checked={form.disable_default_watch} onChange={(v) => update({ disable_default_watch: v })} label="切换演示镜像列表" />
+            </Row>
+            <p className="border-t border-zinc-100 px-3 py-2 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+              具体更新哪些容器在「容器」页勾选。
+            </p>
+          </Card>
+
+          <Card title="注册表" hint="私有仓库与镜像加速" right={<DirtyDot show={changed(REGISTRY_INSECURE_KEYS) || changed(REGISTRY_MIRROR_KEYS)} />}>
+            <Row title="HTTP 注册表" hint="允许向 http 私有注册表发起请求">
+              <Switch checked={form.registry_insecure} onChange={(v) => update({ registry_insecure: v })} label="切换 HTTP 注册表" />
+            </Row>
+            <div className="border-t border-zinc-100 px-3 py-2.5 dark:border-zinc-800">
+              <label htmlFor="registry-mirror" className="text-sm font-medium text-zinc-900 dark:text-zinc-100">镜像主机</label>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">非空时所有请求改发往该主机（加速或私有仓库）；留空不使用。</p>
+              <input
+                id="registry-mirror"
+                type="text"
+                placeholder="mirror.example.com 或 localhost:5000"
+                aria-invalid={!!mirrorError}
+                value={form.registry_mirror ?? ''}
+                onChange={(e) => { update({ registry_mirror: e.target.value }); if (mirrorError) setMirrorError('') }}
+                className={`mt-2 ${INPUT_CLS} ${mirrorError ? INPUT_ERR_CLS : ''}`}
+              />
+              {mirrorError && (
+                <p className="mt-1.5 flex items-center gap-1.5 text-xs text-rose-500">
+                  <Icon name="alert" size={13} strokeWidth={2.4} />
+                  {mirrorError}
+                </p>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* 渠道与 MCP 各自独立保存，直接复用其卡片，避免嵌套卡片与重复标题 */}
+      {tab === 'channels' && <ChannelManager />}
+
+      {tab === 'mcp' && <MCPKeyManager />}
+
+      {/* 只在有改动时出现，避免常驻占一屏 */}
+      {dirty && (
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2 shadow-sm dark:border-amber-500/30 dark:bg-zinc-900">
+          <span className="text-xs font-medium text-amber-600 dark:text-amber-400">有未保存的更改</span>
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={discard}
+              disabled={saving}
+              className="h-9 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              放弃
+            </button>
+            <button
+              type="button"
+              onClick={save}
+              disabled={saving}
+              className="h-9 rounded-lg bg-zinc-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+            >
+              {saving ? '保存中…' : '保存设置'}
+            </button>
           </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

@@ -158,6 +158,17 @@ func (s *branchStub) mux() *http.ServeMux {
 			"Id": id, "RepoTags": []string{"nginx:latest"}, "RepoDigests": digests,
 		})
 	})
+	// 显式指定 tag 时容器会改用新的镜像引用查询（见 updater_tag_test.go）。
+	mux.HandleFunc("/images/"+branchTagRef+"/json", func(w http.ResponseWriter, r *http.Request) {
+		n := s.imageInspectCalls.Add(1)
+		id, digests := branchOldImageID, s.localDigests
+		if n >= 2 {
+			id, digests = s.pulledImageID, s.pulledDigests
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"Id": id, "RepoTags": []string{branchTagRef}, "RepoDigests": digests,
+		})
+	})
 	mux.HandleFunc("/images/"+branchOldImageID+"/json", func(w http.ResponseWriter, r *http.Request) {
 		s.oldImageInspects.Add(1)
 		if s.oldInspectStatus != 0 && s.oldInspectStatus != http.StatusOK {

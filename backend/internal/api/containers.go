@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -18,9 +20,14 @@ import (
 
 var containerNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 
+// 镜像引用：允许 registry:port/repo:tag 与 @sha256 摘要，拒绝空白与控制字符。
+// 具体合法性最终由 Docker 校验，这里只挡住明显非法的输入。
+var imageRefPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._\-/:@]*$`)
+
 const (
 	maxContainerTargets = 200
 	maxContainerNameLen = 128
+	maxImageRefLen      = 255
 )
 
 // handleContainers 返回 Docker 实时容器、已保存目标、最近更新记录的合并视图。
@@ -233,6 +240,11 @@ func (a *api) handleContainerUpdate(w http.ResponseWriter, r *http.Request, name
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "已有更新或扫描在进行中"})
 		return
 	}
+	// 请求体可选：{"image":"nginx:1.27"} 指定目标引用；缺省沿用容器当前引用。
+	imageRef, ok := decodeUpdateImage(w, r)
+	if !ok {
+		return
+	}
 	containers, err := a.docker.ListContainers(ctx, true)
 	if err != nil {
 		// Ping 成功但列举失败通常是守护进程响应过慢/半可用，按 503 返回，
@@ -253,14 +265,54 @@ func (a *api) handleContainerUpdate(w http.ResponseWriter, r *http.Request, name
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "容器未运行，无法更新"})
 			return
 		}
-		if !a.updater.StartOne(context.Background(), name) {
+		if !a.updater.StartOneWithImage(context.Background(), name, imageRef) {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "已有更新或扫描在进行中"})
 			return
 		}
-		writeJSON(w, http.StatusAccepted, map[string]interface{}{"result": "update started", "name": name})
+		resp := map[string]interface{}{"result": "update started", "name": name}
+		if imageRef != "" {
+			resp["image"] = imageRef
+		}
+		writeJSON(w, http.StatusAccepted, resp)
 		return
 	}
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "容器不存在"})
+}
+
+// decodeUpdateImage 解析可选的目标镜像引用。返回 ok=false 时已写好错误响应。
+// 空请求体视为「沿用当前引用」，保持旧客户端兼容。
+func decodeUpdateImage(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if r.Body == nil {
+		return "", true
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	var body struct {
+		Image string `json:"image"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请求体格式不正确"})
+		return "", false
+	}
+	imageRef := strings.TrimSpace(body.Image)
+	if imageRef == "" {
+		return "", true
+	}
+	if !validImageRef(imageRef) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "镜像引用不合法，示例 nginx:1.27"})
+		return "", false
+	}
+	return imageRef, true
+}
+
+func validImageRef(ref string) bool {
+	if len(ref) == 0 || len(ref) > maxImageRefLen || !imageRefPattern.MatchString(ref) {
+		return false
+	}
+	switch ref[len(ref)-1] {
+	case ':', '/', '@', '.':
+		return false
+	}
+	return !strings.Contains(ref, "//")
 }
 
 func (a *api) handleContainerUpdates(w http.ResponseWriter, r *http.Request) {

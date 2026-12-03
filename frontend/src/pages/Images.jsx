@@ -8,6 +8,7 @@ import Pagination from '../components/Pagination'
 import ConfirmDialog from '../components/ConfirmDialog'
 import ErrorState from '../components/ErrorState'
 import { useToast } from '../components/Toast'
+import usePageSize from '../hooks/usePageSize'
 import { BTN_SUCCESS_TEXT, DENSE_ROW, ICON_BTN, STATUS_ORDER } from '../components/ui'
 
 const OVERVIEW = [
@@ -21,7 +22,7 @@ const OVERVIEW = [
   },
 ]
 
-const PAGE_SIZE = 20
+const PAGE_ROW_HEIGHT = 58
 
 export default function Images() {
   const navigate = useNavigate()
@@ -36,6 +37,8 @@ export default function Images() {
   const [loadError, setLoadError] = useState(false)
   const [confirmId, setConfirmId] = useState(null)
   const listRef = useRef(null)
+  // 条数由视口高度决定：一屏放下整页列表 + 分页条，不靠滚动翻页。
+  const pageSize = usePageSize({ rowHeight: PAGE_ROW_HEIGHT, chrome: 280, min: 5, max: 20, mobileScale: 1.5 })
 
   const load = async () => {
     setLoading(true)
@@ -71,11 +74,17 @@ export default function Images() {
   }, [images, query, filter])
 
   const total = filtered.length
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const currentPage = Math.min(page, totalPages)
   const pageItems = useMemo(() => {
-    const start = (Math.min(page, totalPages) - 1) * PAGE_SIZE
-    return filtered.slice(start, start + PAGE_SIZE)
-  }, [filtered, page, totalPages])
+    const start = (currentPage - 1) * pageSize
+    return filtered.slice(start, start + pageSize)
+  }, [filtered, currentPage, pageSize])
+
+  // 窗口变矮导致每页条数减少时，把页码收进合法范围。
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
 
   const goPage = (p) => {
     setPage(p)
@@ -203,8 +212,9 @@ export default function Images() {
           <>
             <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
               {pageItems.map((img) => (
-                <div key={img.id} className={`${DENSE_ROW} flex-wrap gap-y-1.5 py-2.5`}>
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <div key={img.id} className={`${DENSE_ROW} flex-wrap gap-y-2 py-2.5`}>
+                  {/* 窄屏第一行独占整行：镜像名 + 状态，避免被右侧操作挤到不可见 */}
+                  <div className="flex w-full min-w-0 items-center gap-2.5 sm:w-auto sm:flex-1">
                     <StatusBadge status={img.status} />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -228,20 +238,20 @@ export default function Images() {
                     <span title={img.remote_digest}>远 {shortDigest(img.remote_digest)}</span>
                   </div>
 
-                  <select
-                    value={img.mode || 'auto'}
-                    disabled={img.ignored}
-                    onChange={(e) => onSetMode(img, e.target.value)}
-                    title={img.ignored ? '已忽略的镜像不执行检测' : `当前生效：${modeLabel(img.effective_mode)}`}
-                    aria-label={`${img.reference} 检测模式`}
-                    className="w-28 shrink-0 rounded-lg border border-zinc-200 bg-zinc-50 px-1.5 py-1 text-[11px] text-zinc-600 outline-none disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                  >
-                    <option value="auto">自动</option>
-                    <option value="digest-only">仅摘要</option>
-                    <option value="pin-watch">锁定+标签</option>
-                  </select>
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                    <select
+                      value={img.mode || 'auto'}
+                      disabled={img.ignored}
+                      onChange={(e) => onSetMode(img, e.target.value)}
+                      title={img.ignored ? '已忽略的镜像不执行检测' : `当前生效：${modeLabel(img.effective_mode)}`}
+                      aria-label={`${img.reference} 检测模式`}
+                      className="w-24 shrink-0 rounded-lg border border-zinc-200 bg-zinc-50 px-1.5 py-1 text-[11px] text-zinc-600 outline-none disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 sm:w-28"
+                    >
+                      <option value="auto">自动</option>
+                      <option value="digest-only">仅摘要</option>
+                      <option value="pin-watch">锁定+标签</option>
+                    </select>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
                     <button onClick={() => navigate('/compare?id=' + img.id)} className={ICON_BTN}>详情</button>
                     <button
                       onClick={() => onToggleIgnore(img)}
@@ -256,7 +266,7 @@ export default function Images() {
               ))}
             </div>
             <div className="mt-2">
-              <Pagination page={page} total={total} pageSize={PAGE_SIZE} onChange={goPage} />
+              <Pagination page={currentPage} total={total} pageSize={pageSize} onChange={goPage} />
             </div>
           </>
         )}
