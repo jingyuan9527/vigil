@@ -2,13 +2,27 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, fmtTime, fmtShort, scanStatusLabel, shortDigest } from '../api/client'
 import { useAuth } from '../context/AuthContext'
-import BentoCard from '../components/BentoCard'
+import PageHeader from '../components/PageHeader'
 import StatusBadge from '../components/StatusBadge'
 import Spinner from '../components/Spinner'
 import ErrorState from '../components/ErrorState'
-import { BTN_SECONDARY } from '../components/ui'
+import { DENSE_ROW } from '../components/ui'
 
-const POLL_INTERVAL_MS = 30_000 // 仪表盘轮询间隔（与最小扫描间隔对齐）
+const POLL_INTERVAL_MS = 30_000
+const UPDATE_LABELS = {
+  success: '成功',
+  failed: '失败',
+  'rolled-back': '已回滚',
+  running: '更新中',
+  skipped: '已跳过',
+}
+
+function updateTone(status) {
+  if (status === 'success') return 'text-emerald-600 dark:text-emerald-400'
+  if (status === 'failed' || status === 'rolled-back') return 'text-rose-600 dark:text-rose-400'
+  if (status === 'running') return 'text-blue-600 dark:text-blue-400'
+  return 'text-zinc-500 dark:text-zinc-400'
+}
 
 export default function Dashboard() {
   const navigate = useNavigate()
@@ -16,19 +30,24 @@ export default function Dashboard() {
   const [stats, setStats] = useState(null)
   const [images, setImages] = useState([])
   const [notifs, setNotifs] = useState([])
+  const [monitor, setMonitor] = useState(null)
+  const [updateLog, setUpdateLog] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const loadedRef = useRef(false)
 
   const loadAll = async () => {
     try {
-      const [s, imgs, n] = await Promise.all([api.stats(), api.images(), api.notifications(false)])
+      const [s, imgs, n, m, u] = await Promise.all([
+        api.stats(), api.images(), api.notifications(false), api.monitor(), api.containerUpdates(8),
+      ])
       setStats(s)
       setImages(imgs.images || [])
-      setNotifs((n.notifications || []).slice(0, 6))
+      setNotifs((n.notifications || []).slice(0, 5))
+      setMonitor(m)
+      setUpdateLog(u.updates || [])
       setError(false)
     } catch {
-      // 首屏失败必须可感知：保留旧数据照常轮询，但无数据时给出错误态
       setError(true)
     } finally {
       setLoading(false)
@@ -41,18 +60,16 @@ export default function Dashboard() {
     loadAll()
   }
 
-  // 注册轮询入口，供其他页面主动触发刷新；首屏加载只做一次
   useEffect(() => {
     loadedRef.current = true
     loadAll()
     registerDashboardRefresh(() => {
-      if (!loadedRef.current) return
-      loadAll()
+      if (loadedRef.current) loadAll()
     })
     const id = setInterval(loadAll, POLL_INTERVAL_MS)
     return () => {
       loadedRef.current = false
-      registerDashboardRefresh(null) // 卸载时注销，避免悬空回调
+      registerDashboardRefresh(null)
       clearInterval(id)
     }
   }, [])
@@ -61,150 +78,138 @@ export default function Dashboard() {
   if (!stats) return error ? <ErrorState message="仪表盘数据加载失败" onRetry={retry} /> : <Spinner label="加载仪表盘…" />
 
   const updates = images.filter((i) => i.status === 'update-available')
-  const dist = [
-    { label: '已是最新', v: stats.up_to_date, color: 'bg-emerald-500' },
-    { label: '有更新', v: stats.update_available, color: 'bg-amber-500' },
-    { label: '未知', v: stats.unknown, color: 'bg-zinc-300 dark:bg-zinc-600' },
+  const recent = updateLog.slice(0, 6)
+  const targets = (monitor?.containers || [])
+    .filter((c) => c.target || c.last_update)
+    .slice(0, 6)
+  const metrics = [
+    { label: '容器更新', value: recent.length, hint: monitor?.updating ? '进行中' : `${targets.length} 个目标` },
+    { label: '有更新镜像', value: stats.update_available, hint: `共 ${stats.total} 个` },
+    { label: '未读通知', value: stats.unread_notifications, hint: `已存 ${notifs.length} 条` },
+    { label: '最近扫描', value: stats.last_scan_at ? fmtShort(stats.last_scan_at) : '—', hint: scanStatusLabel(stats.last_scan_status) },
   ]
-  const totalDist = dist.reduce((a, b) => a + b.v, 0) || 1
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="shrink-0">
-        <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 md:text-3xl">仪表盘</h1>
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">实时掌握所有被监控镜像的版本状态与更新动态。</p>
-      </div>
+    <div className="flex h-full flex-col gap-3 overflow-hidden">
+      <PageHeader
+        title="仪表盘"
+        description="容器更新状态优先，其次镜像更新与扫描概况。"
+        actions={
+          <button onClick={() => navigate('/containers')} className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
+            管理容器 →
+          </button>
+        }
+      />
 
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-      <div className="bento-grid">
-        {/* Hero 大卡片 */}
-        <BentoCard span="lg" className="bg-gradient-to-br from-sky-500 to-blue-700 text-white">
-          <div className="flex h-full flex-col justify-between">
-            <div>
-              <div className="inline-flex rounded-xl bg-white/15 px-2.5 py-1 text-xs font-medium">系统状态</div>
-              <h2 className="mt-4 text-2xl font-bold md:text-3xl">Docker 镜像监控总览</h2>
-              <p className="mt-2 max-w-md text-sm text-white/80">
-                {stats.total === 0
-                  ? '尚未添加镜像。前往镜像页添加引用（如 nginx:latest），开始比对本地与远端摘要并推送更新。'
-                  : '自动采集本地与远端镜像，比对摘要并推送更新。当前监控'}
-                {stats.total > 0 && <span className="mx-1 font-semibold">{stats.total}</span>}
-                {stats.total > 0 && '个镜像引用。'}
-              </p>
-            </div>
-            <div className="mt-6">
-              {stats.total === 0 ? (
-                <button
-                  onClick={() => navigate('/images')}
-                  className="inline-flex h-11 items-center justify-center rounded-xl bg-white px-4 text-sm font-medium text-blue-700 transition-colors hover:bg-white/90 active:scale-95 sm:h-9"
-                >
-                  去添加第一个镜像
-                </button>
-              ) : (
-                <div className="grid grid-cols-3 gap-3">
-                  <Mini label="已是最新" value={stats.up_to_date} />
-                  <Mini label="有更新" value={stats.update_available} />
-                  <Mini label="未读通知" value={stats.unread_notifications} />
-                </div>
-              )}
-            </div>
-          </div>
-        </BentoCard>
-
-        {/* 状态分布：图例纵向排列，含未知态（总数见右上「共 N 个镜像」与扫描信息） */}
-        <BentoCard>
-          <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">状态分布</h3>
-          <span className="mt-0.5 block text-xs text-zinc-400 dark:text-zinc-500">共 {totalDist} 个镜像</span>
-          <div className="mt-4 flex h-3 w-full gap-0 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-            {dist.map((d, i) => (
-              <div
-                key={d.label}
-                className={`${d.color} transition-all duration-500`}
-                style={{
-                  width: `${(d.v / totalDist) * 100}%`,
-                  borderRadius: i === 0 ? '9999px 0 0 9999px' : i === dist.length - 1 ? '0 9999px 9999px 0' : '0',
-                }}
-              />
-            ))}
-          </div>
-          <div className="mt-4 space-y-2.5">
-            {dist.map((d) => (
-              <div key={d.label} className="flex items-center gap-2.5 text-sm">
-                <span className={`h-2.5 w-2.5 rounded-full ${d.color}`} />
-                <span className="text-zinc-600 dark:text-zinc-300">{d.label}</span>
-                <span className="ml-auto font-semibold text-zinc-900 dark:text-zinc-100">{d.v}</span>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
+        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-zinc-200 bg-zinc-200 lg:grid-cols-4 dark:border-zinc-800 dark:bg-zinc-800">
+          {metrics.map((m) => (
+            <div key={m.label} className="bg-white px-3 py-2 dark:bg-zinc-900">
+              <div className="text-[11px] text-zinc-400 dark:text-zinc-500">{m.label}</div>
+              <div className="mt-0.5 flex items-baseline gap-2">
+                <span className="text-lg font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{m.value}</span>
+                <span className="truncate text-[11px] text-zinc-400 dark:text-zinc-500">{m.hint}</span>
               </div>
-            ))}
-          </div>
-        </BentoCard>
+            </div>
+          ))}
+        </div>
 
-        {/* 最近更新动态：限高内滚，避免 tall 卡撑破网格节奏 */}
-        <BentoCard span="tall">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">最近更新动态</h3>
-            <button onClick={() => navigate('/notifications')} className="text-xs font-medium text-bento-accent hover:underline dark:text-blue-400">查看全部</button>
-          </div>
-          <div className="max-h-[22rem] space-y-1 overflow-y-auto pr-1">
-            {updates.length === 0 && notifs.length === 0 && (
-              <p className="py-8 text-center text-sm text-zinc-400 dark:text-zinc-500">暂无更新动态</p>
-            )}
-            {updates.slice(0, 5).map((i) => (
-              <div key={i.id} className="rounded-xl px-2.5 py-2 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
+        <Panel
+          title="容器更新"
+          extra={
+            <span className="flex items-center gap-2 text-[11px] text-zinc-400 dark:text-zinc-500">
+              {monitor?.updating && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">更新中</span>}
+              <button onClick={() => navigate('/containers')} className="hover:text-zinc-700 hover:underline dark:hover:text-zinc-200">全部记录 →</button>
+            </span>
+          }
+        >
+          {recent.length > 0 ? (
+            recent.map((u) => (
+              <div key={u.id} className={DENSE_ROW}>
+                <span className={`w-14 shrink-0 text-[11px] font-medium ${updateTone(u.status)}`}>{UPDATE_LABELS[u.status] || u.status}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-800 dark:text-zinc-100" title={u.container_name}>{u.container_name}</span>
+                <span className="hidden min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500 sm:block" title={u.image_ref}>{u.image_ref || '—'}</span>
+                <span className="shrink-0 text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">{fmtShort(u.started_at)}</span>
+              </div>
+            ))
+          ) : targets.length > 0 ? (
+            targets.map((c) => (
+              <div key={c.name} className={DENSE_ROW}>
+                <span className="w-14 shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">待更新</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">{c.name}</span>
+                <span className="hidden flex-1 truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500 sm:block">{c.image || '—'}</span>
+                <span className="shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">{c.mode === 'auto' ? '自动' : '通知'}</span>
+              </div>
+            ))
+          ) : (
+            <div className="px-3 py-6 text-center text-sm text-zinc-400 dark:text-zinc-500">
+              尚无容器更新记录；在「容器」页勾选目标或手动立即更新。
+            </div>
+          )}
+        </Panel>
+
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Panel
+            title="镜像更新"
+            extra={<button onClick={() => navigate('/images')} className="text-[11px] text-zinc-400 hover:text-zinc-700 hover:underline dark:hover:text-zinc-200">查看全部 →</button>}
+          >
+            {updates.length === 0 ? (
+              <div className="px-3 py-6 text-center text-sm text-zinc-400 dark:text-zinc-500">暂无镜像更新</div>
+            ) : (
+              updates.slice(0, 6).map((i) => (
+                <div key={i.id} className={DENSE_ROW}>
+                  <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">{i.reference}</div>
-                    <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
+                    <div className="truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
                       {shortDigest(i.local_digest)} → {shortDigest(i.remote_digest)}
                     </div>
                   </div>
-                  <StatusBadge status="update-available" />
+                  <StatusBadge status={i.status} />
                 </div>
-              </div>
-            ))}
-            {notifs.slice(0, 3).map((n) => (
-              <div key={n.id} className="rounded-xl px-2.5 py-2 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">{n.reference}</div>
-                    <div className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">{n.type === 'new-tag' ? `可选更新 → ${n.new_tag}` : '有更新'}</div>
-                  </div>
+              ))
+            )}
+          </Panel>
+
+          <Panel
+            title="扫描与提醒"
+            extra={<span className="text-[11px] text-zinc-400 dark:text-zinc-500">最近 {notifs.length} 条</span>}
+          >
+            <div className={DENSE_ROW}>
+              <span className="w-20 shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">最近扫描</span>
+              <span className="text-sm text-zinc-700 dark:text-zinc-200">{stats.last_scan_at ? fmtTime(stats.last_scan_at) : '暂无'}</span>
+              <span className="ml-auto text-[11px] text-zinc-400 dark:text-zinc-500">{scanStatusLabel(stats.last_scan_status)}</span>
+            </div>
+            <div className={DENSE_ROW}>
+              <span className="w-20 shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">状态分布</span>
+              <span className="text-sm text-zinc-700 dark:text-zinc-200">
+                最新 {stats.up_to_date} · 更新 {stats.update_available} · 未知 {stats.unknown}
+              </span>
+            </div>
+            {notifs.length === 0 ? (
+              <div className="px-3 py-4 text-center text-sm text-zinc-400 dark:text-zinc-500">暂无提醒</div>
+            ) : (
+              notifs.slice(0, 3).map((n) => (
+                <div key={n.id} className={DENSE_ROW}>
+                  <span className="min-w-0 flex-1 truncate text-sm text-zinc-700 dark:text-zinc-200">{n.reference}</span>
                   <span className="shrink-0 text-[11px] text-zinc-400 dark:text-zinc-500">{fmtShort(n.created_at)}</span>
                 </div>
-              </div>
-            ))}
-          </div>
-        </BentoCard>
-
-        {/* 扫描信息 */}
-        <BentoCard>
-          <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">扫描信息</h3>
-          <div className="mt-3 space-y-2 text-sm">
-            <Row k="最近扫描" v={stats.last_scan_at ? fmtTime(stats.last_scan_at) : '暂无'} />
-            <Row k="扫描状态" v={scanStatusLabel(stats.last_scan_status)} />
-            <Row k="镜像总数" v={`${stats.total} 个`} />
-          </div>
-          <button onClick={() => navigate('/images')} className={`${BTN_SECONDARY} mt-4 w-full`}>
-            管理镜像
-          </button>
-        </BentoCard>
-      </div>
+              ))
+            )}
+          </Panel>
+        </div>
       </div>
     </div>
   )
 }
 
-function Mini({ label, value }) {
+function Panel({ title, extra, children }) {
   return (
-    <div className="rounded-xl bg-white/10 p-3 text-center">
-      <div className="text-2xl font-bold tabular-nums">{value}</div>
-      <div className="text-xs text-white/70">{label}</div>
-    </div>
-  )
-}
-function Row({ k, v }) {
-  return (
-    <div className="flex items-center justify-between">
-      <span className="text-zinc-500 dark:text-zinc-400">{k}</span>
-      <span className="font-medium text-zinc-800 dark:text-zinc-100">{v}</span>
-    </div>
+    <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <header className="flex items-center justify-between gap-2 border-b border-zinc-100 px-3 py-2 dark:border-zinc-800">
+        <h2 className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">{title}</h2>
+        {extra}
+      </header>
+      {children}
+    </section>
   )
 }

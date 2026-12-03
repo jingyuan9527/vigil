@@ -85,6 +85,16 @@ export default function Layout() {
     }, 3000)
   }
 
+  // 顶栏只留一眼能读完的摘要；完整描述放 title，避免长串文案挤占主内容区。
+  const scanShort = lastScan
+    ? lastScan.status === 'done'
+      ? `${lastScan.images_checked} 镜像 / ${lastScan.updates_found} 更新`
+      : scanStatusLabel(lastScan.status)
+    : '暂无'
+  const scanFull = lastScan
+    ? `最近扫描：${fmtTime(lastScan.started_at)}${lastScan.status === 'done' ? ` · 已检查 ${lastScan.images_checked} 个镜像，发现 ${lastScan.updates_found} 处更新` : ` · ${scanStatusLabel(lastScan.status)}`}`
+    : '最近扫描：暂无'
+
   return (
     <div className="flex h-dvh flex-col lg:flex-row">
       {/* 桌面侧边栏（仅 lg 显示） */}
@@ -147,8 +157,9 @@ export default function Layout() {
               Vigil
               {version && <span className="font-mono text-[10px] font-normal text-zinc-400 dark:text-zinc-500">{version}</span>}
             </div>
-            <div className="text-[10px] text-zinc-400 dark:text-zinc-500">
-              最近扫描：{lastScan ? fmtTime(lastScan.started_at) : '暂无'}
+            <div className="text-[10px] text-zinc-400 dark:text-zinc-500" title={scanFull}>
+              最近扫描 {lastScan ? fmtTime(lastScan.started_at) : '暂无'}
+              {lastScan?.status === 'done' && lastScan.updates_found > 0 ? ` · ${lastScan.updates_found} 更新` : ''}
             </div>
           </div>
         </div>
@@ -179,29 +190,21 @@ export default function Layout() {
       </header>
 
       {/* 主内容 */}
-      <main className="min-h-0 flex-1 overflow-hidden px-4 py-5 pb-24 md:px-6 lg:px-8 lg:py-6 lg:pb-6">
-        <div className="mx-auto flex h-full min-h-0 max-w-6xl flex-col">
+      <main className="min-h-0 flex-1 overflow-hidden px-3 py-3 pb-20 md:px-4 lg:px-5 lg:py-4 lg:pb-4">
+        <div className="mx-auto flex h-full min-h-0 max-w-[1440px] flex-col">
           {/* 桌面：最近扫描 + 扫描/主题（移动端已在顶栏） */}
-          <div className="mb-4 shrink-0 hidden items-center justify-between gap-3 rounded-2xl border border-zinc-100 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900 lg:flex">
-            <div className="text-xs text-zinc-400 dark:text-zinc-500">
-              最近扫描：
-              <span className="font-medium text-zinc-600 dark:text-zinc-300">
-                {lastScan ? fmtTime(lastScan.started_at) : '暂无'}
+          <div className="mb-4 hidden shrink-0 items-center justify-between gap-3 rounded-2xl border border-zinc-100 bg-white px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-900 lg:flex">
+            <div className="flex min-w-0 items-center gap-2 text-xs text-zinc-400 dark:text-zinc-500" title={scanFull}>
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${lastScan?.status !== 'done' ? 'bg-zinc-300 dark:bg-zinc-600' : lastScan.updates_found > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                aria-hidden="true"
+              />
+              <span className="truncate">
+                最近扫描 {lastScan ? fmtTime(lastScan.started_at) : '暂无'} · {scanShort}
               </span>
-              {lastScan && (
-                <span className="ml-2">
-                  {lastScan.status === 'done'
-                    ? ` · 已检查 ${lastScan.images_checked} 个，发现 ${lastScan.updates_found} 处更新`
-                    : ` · ${scanStatusLabel(lastScan.status)}`}
-                </span>
-              )}
-              {version && (
-                <span className="ml-2 rounded-full border border-zinc-200 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-                  Vigil {version}
-                </span>
-              )}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-3">
+              {version && <span className="font-mono text-[10px] text-zinc-400 dark:text-zinc-500" title="当前版本">{version}</span>}
               <button
                 onClick={onScan}
                 disabled={scanning}

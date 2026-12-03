@@ -14,5 +14,9 @@ export const BTN_SECONDARY = `${BTN_BASE} h-11 px-4 sm:h-9 sm:px-3.5 border bord
 export const BTN_PRIMARY = `${BTN_BASE} min-h-[44px] px-5 py-2.5 bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200`
 export const BTN_DANGER = `${BTN_BASE} h-11 px-4 sm:h-9 sm:px-3.5 border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/30`
 
+// 高密度列表：用分隔线与对齐分组，不靠卡片和阴影。
+export const DENSE_ROW = 'flex items-center gap-3 border-b border-zinc-100 px-3 py-2 last:border-b-0 dark:border-zinc-800'
+export const ICON_BTN = 'inline-flex h-11 items-center justify-center rounded-lg border border-zinc-200 px-2 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 sm:h-8'
+
 // 镜像状态排序优先级：有更新 > 未知 > 已是最新 > 缺失
 export const STATUS_ORDER = { 'update-available': 0, unknown: 1, 'up-to-date': 2, stale: 3 }

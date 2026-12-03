@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client'
-import BentoCard from '../components/BentoCard'
+import PageHeader from '../components/PageHeader'
 import Spinner from '../components/Spinner'
 import ErrorState from '../components/ErrorState'
 import Switch from '../components/Switch'
@@ -124,18 +124,16 @@ function DirtyPill() {
 
 function Row({ title, desc, children, changed, dirtyKeys }) {
   return (
-    <BentoCard span="wide" className={changed(dirtyKeys) ? 'ring-2 ring-amber-500/30' : ''}>
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5">
-            <span className="font-medium text-zinc-900 dark:text-zinc-100">{title}</span>
-            {changed(dirtyKeys) && <DirtyPill />}
-          </div>
-          {desc && <div className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">{desc}</div>}
+    <div className={`flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-3 py-2.5 last:border-b-0 dark:border-zinc-800 ${changed(dirtyKeys) ? 'bg-amber-50/60 dark:bg-amber-500/5' : ''}`}>
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{title}</span>
+          {changed(dirtyKeys) && <DirtyPill />}
         </div>
-        {children}
+        {desc && <div className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">{desc}</div>}
       </div>
-    </BentoCard>
+      {children}
+    </div>
   )
 }
 
@@ -244,13 +242,10 @@ export default function Settings() {
   if (!form) return <ErrorState message="设置加载失败" onRetry={loadSettings} />
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden">
-      <div className="shrink-0">
-        <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 md:text-3xl">设置</h1>
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">按分类管理运行参数，改动点击「保存设置」后持久化。</p>
-      </div>
+    <div className="flex h-full flex-col gap-3 overflow-hidden">
+      <PageHeader title="设置" description="按分类管理运行参数，改动点击「保存设置」后持久化。" />
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded-2xl border border-zinc-100 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex h-full flex-col lg:flex-row">
           {/* 左侧分组导航 */}
           <nav className="shrink-0 border-b border-zinc-100 lg:w-56 lg:border-b-0 lg:border-r dark:border-zinc-800">
@@ -262,7 +257,7 @@ export default function Settings() {
                     key={g.key}
                     type="button"
                     onClick={() => setActive(g.key)}
-                    className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition-colors ${
+                    className={`flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
                       isActive
                         ? 'bg-zinc-100 font-medium text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
                         : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-200'
@@ -282,10 +277,10 @@ export default function Settings() {
           {/* 右侧面板 */}
           <div className="min-h-0 flex-1 overflow-y-auto">
             <form onSubmit={onSave} className="flex min-h-full flex-col">
-              <div className="flex-1 space-y-4 p-4 lg:p-6">
+              <div className="flex-1 space-y-2 p-3 lg:p-4">
                 {active === 'scan' && (
                   <>
-                    <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">扫描计划</div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">扫描计划</div>
                     <Row title="扫描计划" desc={form.scan_mode === 'daily' ? `每天 ${form.scan_daily_time || '--:--'} 自动扫描一次` : form.scan_interval > 0 ? `每 ${humanInterval(form.scan_interval)} 自动扫描一次` : '自动扫描已关闭，仍可手动触发'} changed={changed} dirtyKeys={SCAN_KEYS}>
                       <div className="flex shrink-0 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800" role="tablist" aria-label="扫描模式">
                         {[{ key: 'interval', label: '间隔扫描' }, { key: 'daily', label: '每天定时' }].map((m) => (
@@ -296,7 +291,7 @@ export default function Settings() {
                       </div>
                     </Row>
 
-                    <BentoCard span="wide">
+                    <section className="border-b border-zinc-100 px-3 py-2.5 last:border-b-0 dark:border-zinc-800">
                       {(form.scan_mode || 'interval') === 'daily' ? (
                         <TimeSelect value={form.scan_daily_time} onChange={(v) => update({ scan_daily_time: v })} />
                       ) : (
@@ -314,7 +309,7 @@ export default function Settings() {
                           {planError}
                         </p>
                       )}
-                    </BentoCard>
+                    </section>
 
                     <Row title="演示镜像列表" desc="关闭内置 nginx / redis / postgres 等演示镜像" changed={changed} dirtyKeys={DEMO_KEYS}>
                       <Switch checked={form.disable_default_watch} onChange={(v) => update({ disable_default_watch: v })} label="切换演示镜像列表" />
@@ -324,7 +319,7 @@ export default function Settings() {
 
                 {active === 'container' && (
                   <>
-                    <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">容器更新</div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">容器更新</div>
                     <Row title="清理旧镜像" desc="容器重建成功后删除被替换的旧镜像；仍被其它 tag 引用的镜像会保留。" changed={changed} dirtyKeys={CLEANUP_KEYS}>
                       <Switch checked={form.auto_update_cleanup} onChange={(v) => update({ auto_update_cleanup: v })} label="切换旧镜像清理" />
                     </Row>
@@ -334,11 +329,11 @@ export default function Settings() {
 
                 {active === 'registry' && (
                   <>
-                    <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">注册表</div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">注册表</div>
                     <Row title="HTTP 注册表" desc="允许向 http 私有注册表发起请求" changed={changed} dirtyKeys={REGISTRY_INSECURE_KEYS}>
                       <Switch checked={form.registry_insecure} onChange={(v) => update({ registry_insecure: v })} label="切换 HTTP 注册表" />
                     </Row>
-                    <BentoCard span="wide" className={changed(REGISTRY_MIRROR_KEYS) ? 'ring-2 ring-amber-500/30' : ''}>
+                    <section className={`border-b border-zinc-100 px-3 py-2.5 last:border-b-0 dark:border-zinc-800 ${changed(REGISTRY_MIRROR_KEYS) ? 'bg-amber-50/60 dark:bg-amber-500/5' : ''}`}>
                       <div className="flex items-center gap-2.5">
                         <span className="font-medium text-zinc-900 dark:text-zinc-100">注册表镜像主机</span>
                         {changed(REGISTRY_MIRROR_KEYS) && <DirtyPill />}
@@ -355,13 +350,13 @@ export default function Settings() {
                         <p>· Docker Hub 加速：填写镜像代理域名</p>
                         <p>· 私有仓库：填写 registry 主机名（如 harbor.example.com）</p>
                       </div>
-                    </BentoCard>
+                    </section>
                   </>
                 )}
 
                 {active === 'channels' && (
                   <>
-                    <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">通知渠道</div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">通知渠道</div>
                     <p className="text-xs text-zinc-400 dark:text-zinc-500">镜像更新时并行推送到所有已启用的渠道，改动随保存即时生效。</p>
                     <ChannelManager />
                   </>
@@ -369,7 +364,7 @@ export default function Settings() {
 
                 {active === 'mcp' && (
                   <>
-                    <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">MCP 接入</div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">MCP 接入</div>
                     <p className="text-xs text-zinc-400 dark:text-zinc-500">生成 API Key 供 Claude Desktop、CodeBuddy 等 AI 助手通过 MCP 访问 Vigil。</p>
                     <MCPKeyManager />
                   </>
@@ -378,7 +373,7 @@ export default function Settings() {
 
               {/* 底部保存栏：仅扫描/容器/注册表分组需要（通知与 MCP 独立保存） */}
               {active !== 'channels' && active !== 'mcp' && (
-                <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-zinc-100 bg-white/95 px-4 py-3 backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900/95 lg:px-6">
+                <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-zinc-100 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900 lg:px-4">
                   <button type="submit" disabled={saving || !dirty} className="inline-flex h-11 items-center justify-center rounded-xl bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60 active:scale-95 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 sm:min-w-36">
                     {saving ? '保存中…' : '保存设置'}
                   </button>
