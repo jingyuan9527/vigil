@@ -10,7 +10,7 @@ export default function Pagination({ page, total, pageSize = 12, onChange }) {
   const to = Math.min(cur * pageSize, total)
 
   const btn =
-    'inline-flex h-9 min-w-9 items-center justify-center rounded-xl px-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40'
+    'inline-flex h-11 min-w-11 items-center justify-center rounded-xl px-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 sm:min-w-9'
   const ghost = 'text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800'
   const active = 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
   const ellipsis = 'px-1 text-zinc-300 dark:text-zinc-600'
@@ -39,7 +39,7 @@ export default function Pagination({ page, total, pageSize = 12, onChange }) {
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-      <span className="text-xs text-zinc-400 dark:text-zinc-500">
+      <span className="text-xs text-zinc-500 dark:text-zinc-400">
         共 {total} 项 · 第 {from}–{to} 项
       </span>
       <nav className="flex items-center gap-1.5" aria-label="分页">

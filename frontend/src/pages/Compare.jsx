@@ -170,7 +170,7 @@ export default function Compare() {
   ) : listError ? (
     <ErrorState message="镜像列表加载失败" onRetry={fetchList} />
   ) : images.length === 0 ? (
-    <BentoCard className="py-6 text-center text-sm text-zinc-400 dark:text-zinc-500">
+    <BentoCard className="py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
       尚未添加任何镜像，请先在「镜像」页添加。
     </BentoCard>
   ) : null
@@ -180,7 +180,7 @@ export default function Compare() {
       <div className="shrink-0 flex items-center gap-3">
         <button
           onClick={() => navigate(-1)}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-50 hover:text-zinc-700 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-50 hover:text-zinc-700 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 sm:h-9 sm:w-9"
           aria-label="返回"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -198,7 +198,7 @@ export default function Compare() {
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">镜像</span>
-            <span className="text-xs tabular-nums text-zinc-400 dark:text-zinc-500">
+            <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
               {filteredImages.length}/{images.length}
             </span>
           </div>
@@ -222,7 +222,8 @@ export default function Compare() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索镜像引用…"
-              className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-sm outline-none transition-all focus:border-bento-accent focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:w-52"
+              aria-label="搜索镜像引用"
+              className="min-h-11 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-sm outline-none transition-colors focus:border-bento-accent focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:min-h-0 sm:w-52"
             />
           </div>
         </div>
@@ -234,7 +235,7 @@ export default function Compare() {
           <>
             <div
               ref={selectorRef}
-              className={`flex flex-wrap gap-2.5 transition-all ${
+              className={`flex flex-wrap gap-2.5 ${
                 selectorOpen ? 'max-h-[45vh] overflow-y-auto' : 'max-h-[76px] overflow-hidden'
               }`}
               role="tablist"
@@ -261,7 +262,7 @@ export default function Compare() {
                 )
               })}
               {filteredImages.length === 0 && (
-                <span className="py-2 text-sm text-zinc-400 dark:text-zinc-500">没有匹配的镜像</span>
+                <span className="py-2 text-sm text-zinc-500 dark:text-zinc-400">没有匹配的镜像</span>
               )}
             </div>
             {(selectorOverflow || selectorOpen) && (
@@ -282,7 +283,7 @@ export default function Compare() {
           <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">
             {listPlaceholder ||
               (filteredImages.length === 0 ? (
-                <BentoCard className="text-center text-sm text-zinc-400 dark:text-zinc-500">没有匹配的镜像</BentoCard>
+                <BentoCard className="text-center text-sm text-zinc-500 dark:text-zinc-400">没有匹配的镜像</BentoCard>
               ) : (
                 filteredImages.map((i) => {
                   const active = String(i.id) === id
@@ -311,13 +312,13 @@ export default function Compare() {
         {/* 详情 */}
         <div className="min-w-0 overflow-y-auto">
           {!id ? (
-            <BentoCard className="flex min-h-40 items-center justify-center text-center text-sm text-zinc-400 dark:text-zinc-500">
+            <BentoCard className="flex min-h-40 items-center justify-center text-center text-sm text-zinc-500 dark:text-zinc-400">
               请选择一个镜像查看版本详情
             </BentoCard>
           ) : loadingDetail ? (
             <Spinner label="加载版本详情…" />
           ) : !detail ? (
-            <BentoCard className="flex min-h-40 items-center justify-center text-center text-sm text-zinc-400 dark:text-zinc-500">
+            <BentoCard className="flex min-h-40 items-center justify-center text-center text-sm text-zinc-500 dark:text-zinc-400">
               镜像不存在或已被移除
             </BentoCard>
           ) : (
@@ -329,7 +330,7 @@ export default function Compare() {
                   <StatusBadge status={detail.image.status} />
                 </div>
                 {/* 元数据 2×2 网格：避免四组信息挤成一行，窄屏也不易错位 */}
-                <div className="mt-2 grid grid-cols-1 gap-x-5 gap-y-1 text-xs text-zinc-400 sm:grid-cols-2">
+                <div className="mt-2 grid grid-cols-1 gap-x-5 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400 sm:grid-cols-2">
                   <span>最近检查：{fmtTime(detail.image.last_check)}</span>
                   <span>远端变更：{fmtTime(detail.image.last_update)}</span>
                   <span>来源：{detail.image.source === 'docker' ? 'Docker 守护进程' : detail.image.source === 'default' ? '演示镜像' : '手动添加'}</span>
@@ -337,8 +338,8 @@ export default function Compare() {
                 </div>
                 {/* 分隔列（divide-x），不包子卡片（规则 G：禁止嵌套卡片） */}
                 <div className="mt-4 flex flex-col gap-4 border-t border-zinc-100 pt-4 sm:flex-row sm:gap-0 sm:divide-x sm:divide-zinc-100 dark:border-zinc-800 dark:sm:divide-zinc-800">
-                  <CompareCol title="本地版本" tag={detail.image.tag} digest={shortDigest(detail.image.local_digest)} accent="from-green-400 to-cyan-500" side="left" changed={digestDiff} />
-                  <CompareCol title="远端最新" tag={detail.image.tag} digest={shortDigest(detail.image.remote_digest)} accent="from-orange-400 to-pink-500" side="right" changed={digestDiff} />
+                  <CompareCol title="本地版本" tag={detail.image.tag} digest={shortDigest(detail.image.local_digest)} accent="bg-emerald-500" side="left" changed={digestDiff} />
+                  <CompareCol title="远端最新" tag={detail.image.tag} digest={shortDigest(detail.image.remote_digest)} accent="bg-amber-500" side="right" changed={digestDiff} />
                 </div>
               </BentoCard>
 
@@ -349,7 +350,7 @@ export default function Compare() {
                     <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">版本号</h3>
                     <div className="flex items-center gap-3">
                       {baseVersions.length > 0 && (
-                        <span className="text-xs tabular-nums text-zinc-400 dark:text-zinc-500">共 {baseVersions.length} 个数字版本</span>
+                        <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">共 {baseVersions.length} 个数字版本</span>
                       )}
                       {baseVersions.length > LATEST_VERSIONS && (
                         <button onClick={() => setVersionsOpen(true)} className="text-xs font-medium text-bento-accent transition-colors hover:underline">
@@ -358,7 +359,7 @@ export default function Compare() {
                       )}
                     </div>
                   </div>
-                  <p className="text-xs text-zinc-400 dark:text-zinc-500">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     仅展示最近 {LATEST_VERSIONS} 个数字版本号，按版本新→旧排序（同一版本的变体标签已合并）
                   </p>
                   <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -386,7 +387,7 @@ export default function Compare() {
                         ),
                       )
                     ) : (
-                      <span className="text-xs text-zinc-400">
+                      <span className="text-xs text-zinc-500 dark:text-zinc-400">
                         {tags.length ? '注册表中暂无可比较的数字版本号' : '注册表未公开标签列表'}
                       </span>
                     )}
@@ -396,9 +397,9 @@ export default function Compare() {
                 {/* 版本快照统计 */}
                 <BentoCard>
                   <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">版本快照</h3>
-                  <p className="mt-1 text-xs text-zinc-400">记录到的远端摘要变化总数</p>
+                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">记录到的远端摘要变化总数</p>
                   <div className="mt-3 text-3xl font-bold tracking-tight text-zinc-900 tabular-nums dark:text-zinc-100">{versions.length}</div>
-                  <p className="mt-1 text-xs text-zinc-400">
+                  <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                     {versions.length > TL_PREVIEW ? `默认展示最近 ${TL_PREVIEW} 条` : '全部展示在下方时间线'}
                   </p>
                 </BentoCard>
@@ -409,7 +410,7 @@ export default function Compare() {
                 <div className="mb-4 flex items-center justify-between">
                   <div>
                     <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">版本时间线</h3>
-                    <p className="mt-0.5 text-xs text-zinc-400">每次扫描记录到的远端摘要快照（共 {versions.length} 条）</p>
+                    <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">每次扫描记录到的远端摘要快照（共 {versions.length} 条）</p>
                   </div>
                   {versions.length > TL_PREVIEW && (
                     <button onClick={() => setTlOpen((v) => !v)} className="shrink-0 text-xs font-medium text-bento-accent hover:underline">
@@ -427,12 +428,12 @@ export default function Compare() {
                         </div>
                         <div className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
                           <span className="truncate font-mono text-sm text-zinc-700 dark:text-zinc-200" title={v.digest}>{shortDigest(v.digest)}</span>
-                          <span className="shrink-0 text-xs text-zinc-400">{fmtTime(v.scanned_at)}</span>
+                          <span className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">{fmtTime(v.scanned_at)}</span>
                         </div>
                       </div>
                     ))
                   ) : (
-                    <p className="text-sm text-zinc-400">暂无版本快照</p>
+                    <p className="text-sm text-zinc-500 dark:text-zinc-400">暂无版本快照</p>
                   )}
                 </div>
               </BentoCard>
@@ -452,7 +453,8 @@ export default function Compare() {
           value={versionQuery}
           onChange={(e) => setVersionQuery(e.target.value)}
           placeholder="搜索版本号…"
-          className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm outline-none transition-all focus:border-bento-accent focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+          aria-label="搜索版本号"
+          className="min-h-11 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm outline-none transition-colors focus:border-bento-accent focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:min-h-0"
         />
         <div className="mt-3 space-y-0.5">
           {filteredVersions.length ? (
@@ -463,12 +465,12 @@ export default function Compare() {
                   <span className="rounded-md bg-blue-600 px-1.5 py-0.5 font-sans text-[10px] font-semibold leading-none text-white">最新</span>
                 )}
                 {v.count > 1 && (
-                  <span className="ml-auto shrink-0 text-xs tabular-nums text-zinc-400 dark:text-zinc-500">{v.count} 个变体</span>
+                  <span className="ml-auto shrink-0 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">{v.count} 个变体</span>
                 )}
               </div>
             ))
           ) : (
-            <p className="text-sm text-zinc-400">没有匹配的版本号</p>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">没有匹配的版本号</p>
           )}
         </div>
       </Drawer>
@@ -481,7 +483,7 @@ function CompareCol({ title, tag, digest, accent, side, changed }) {
   return (
     <div className={`min-w-0 flex-1 ${side === 'right' ? 'sm:pl-6' : 'sm:pr-6'}`}>
       <div className="flex items-center gap-3">
-        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${accent} text-white shadow-sm transition-transform duration-200 group-hover:scale-110`}>
+        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${accent} text-white`}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
         </span>
         <span className="text-sm font-medium text-zinc-700 dark:text-zinc-200">{title}</span>
@@ -493,7 +495,7 @@ function CompareCol({ title, tag, digest, accent, side, changed }) {
         title={digest}
       >
         {digest}
-        {changed && <span className="ml-2 font-sans text-xs font-normal text-zinc-400 dark:text-zinc-500">已变化</span>}
+        {changed && <span className="ml-2 font-sans text-xs font-normal text-zinc-500 dark:text-zinc-400">已变化</span>}
       </div>
     </div>
   )

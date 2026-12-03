@@ -40,26 +40,21 @@ export default function Login() {
   }
 
   return (
-    <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-zinc-50 px-4 dark:bg-zinc-950">
-      {/* 背景装饰 */}
-      <div className="pointer-events-none absolute inset-0">
-        <div className="absolute -top-24 -right-24 h-96 w-96 rounded-full bg-gradient-to-br from-sky-400/20 to-blue-600/20 blur-3xl" />
-        <div className="absolute -bottom-24 -left-24 h-96 w-96 rounded-full bg-gradient-to-br from-blue-500/10 to-cyan-500/10 blur-3xl" />
-      </div>
-
-      <div className="relative z-10 w-full max-w-sm space-y-6">
+    <div className="flex min-h-dvh items-center justify-center bg-bento-secondary px-4 dark:bg-zinc-950">
+      <div className="w-full max-w-sm space-y-5">
         <div className="text-center">
-          <Logo className="mx-auto block h-16 w-16 shadow-lg shadow-blue-500/25" />
-          <h1 className="mt-5 text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Vigil</h1>
-          <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+          <Logo className="mx-auto block h-12 w-12" />
+          <h1 className="mt-3 text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Vigil</h1>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
             {setupRequired ? '首次部署，请设置管理员账号' : '请登录以继续'}
           </p>
         </div>
 
-        <form onSubmit={onSubmit} className="space-y-4 rounded-2xl border border-zinc-100 bg-white/80 p-6 shadow-xl shadow-zinc-200/50 backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-950/80 dark:shadow-zinc-900/50">
+        <form onSubmit={onSubmit} className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-zinc-700 dark:text-zinc-300">用户名</label>
+            <label htmlFor="login-username" className="mb-1.5 block text-sm font-medium text-zinc-700 dark:text-zinc-300">用户名</label>
             <input
+              id="login-username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -70,8 +65,9 @@ export default function Login() {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-zinc-700 dark:text-zinc-300">密码</label>
+            <label htmlFor="login-password" className="mb-1.5 block text-sm font-medium text-zinc-700 dark:text-zinc-300">密码</label>
             <input
+              id="login-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
