@@ -12,8 +12,9 @@ import (
 // 通知渠道不在此列：钉钉/企微/飞书等已迁移为独立的「通知渠道」表管理。
 type Settings struct {
 	ScanInterval        int    `json:"scan_interval"`         // 间隔模式的扫描间隔（秒），<=0 表示禁用自动扫描
-	ScanMode            string `json:"scan_mode"`             // 调度模式：interval（间隔）/ daily（每天定时）
+	ScanMode            string `json:"scan_mode"`             // 调度模式：interval（间隔）/ daily（每天定时）/ cron（日历表达式）
 	ScanDailyTime       string `json:"scan_daily_time"`       // daily 模式的每日触发时刻 HH:MM（服务器本地时区）
+	ScanCron            string `json:"scan_cron"`             // cron 模式的标准 5 段表达式（分 时 日 月 周，服务器本地时区）
 	RegistryInsecure    bool   `json:"registry_insecure"`     // 是否允许 http 注册表
 	RegistryMirror      string `json:"registry_mirror"`       // 注册表镜像主机（非空时覆盖请求主机）
 	DisableDefaultWatch bool   `json:"disable_default_watch"` // 关闭内置演示监控列表
@@ -24,6 +25,7 @@ type Settings struct {
 const (
 	ScanModeInterval = "interval"
 	ScanModeDaily    = "daily"
+	ScanModeCron     = "cron"
 )
 
 // ScanMinSeconds 是 scan_interval 在启用状态下允许的最小值，避免过于频繁地打注册表。
@@ -66,6 +68,7 @@ type LiveSettings struct {
 	ScanInterval        int
 	ScanMode            string
 	ScanDailyTime       string
+	ScanCron            string
 	RegistryInsecure    bool
 	RegistryMirror      string
 	DisableDefaultWatch bool
@@ -94,6 +97,7 @@ func (l *LiveSettings) Snapshot() Settings {
 		ScanInterval:        l.ScanInterval,
 		ScanMode:            l.ScanMode,
 		ScanDailyTime:       l.ScanDailyTime,
+		ScanCron:            l.ScanCron,
 		RegistryInsecure:    l.RegistryInsecure,
 		RegistryMirror:      l.RegistryMirror,
 		DisableDefaultWatch: l.DisableDefaultWatch,
@@ -108,6 +112,7 @@ func (l *LiveSettings) Apply(s Settings) {
 	l.ScanInterval = s.ScanInterval
 	l.ScanMode = s.ScanMode
 	l.ScanDailyTime = s.ScanDailyTime
+	l.ScanCron = s.ScanCron
 	l.RegistryInsecure = s.RegistryInsecure
 	l.RegistryMirror = s.RegistryMirror
 	l.DisableDefaultWatch = s.DisableDefaultWatch
@@ -136,6 +141,9 @@ func (l *LiveSettings) ApplyMap(m map[string]string) {
 	}
 	if v, ok := m["scan_daily_time"]; ok {
 		l.ScanDailyTime = v
+	}
+	if v, ok := m["scan_cron"]; ok {
+		l.ScanCron = v
 	}
 	if v, ok := m["registry_insecure"]; ok {
 		l.RegistryInsecure = v == "true" || v == "1"
@@ -178,6 +186,7 @@ func SettingsToMap(s Settings) map[string]string {
 		"scan_interval":         strconv.Itoa(s.ScanInterval),
 		"scan_mode":             s.ScanMode,
 		"scan_daily_time":       s.ScanDailyTime,
+		"scan_cron":             s.ScanCron,
 		"registry_insecure":     strconv.FormatBool(s.RegistryInsecure),
 		"registry_mirror":       s.RegistryMirror,
 		"disable_default_watch": strconv.FormatBool(s.DisableDefaultWatch),
@@ -200,6 +209,9 @@ func SettingsFromMap(m map[string]string) Settings {
 	}
 	if v, ok := m["scan_daily_time"]; ok {
 		s.ScanDailyTime = v
+	}
+	if v, ok := m["scan_cron"]; ok {
+		s.ScanCron = v
 	}
 	if v, ok := m["registry_insecure"]; ok {
 		s.RegistryInsecure = v == "true" || v == "1"

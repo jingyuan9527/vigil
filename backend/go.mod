@@ -3,6 +3,7 @@ module vigil
 go 1.25.0
 
 require (
+	github.com/robfig/cron/v3 v3.0.1
 	golang.org/x/crypto v0.44.0
 	modernc.org/sqlite v1.58.0
 )

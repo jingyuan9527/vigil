@@ -129,15 +129,19 @@ func main() {
 			ch := live.Changed()
 			snap := live.Snapshot()
 			var tm *time.Timer
-			if snap.ScanMode == config.ScanModeDaily {
-				// 每天定时：算出下一个触发点（服务器本地时区）
-				next, ok := config.NextDailyRun(snap.ScanDailyTime, time.Now())
+			if snap.ScanMode == config.ScanModeDaily || snap.ScanMode == config.ScanModeCron {
+				// 日历调度（每天定时 / Cron）：算出下一个触发点（服务器本地时区）
+				next, ok := config.NextScanRun(snap, time.Now())
 				if !ok {
-					log.Printf("invalid scan_daily_time %q, daily scan suspended until settings change", snap.ScanDailyTime)
+					if snap.ScanMode == config.ScanModeCron {
+						log.Printf("invalid scan_cron %q, auto scan suspended until settings change", snap.ScanCron)
+					} else {
+						log.Printf("invalid scan_daily_time %q, daily scan suspended until settings change", snap.ScanDailyTime)
+					}
 					<-ch
 					continue
 				}
-				log.Printf("next daily scan scheduled at %s", next.Format("2006-01-02 15:04"))
+				log.Printf("next %s scan scheduled at %s", snap.ScanMode, next.Format("2006-01-02 15:04"))
 				tm = time.NewTimer(time.Until(next))
 			} else {
 				d := live.ScanIntervalDuration()

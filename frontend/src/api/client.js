@@ -73,6 +73,7 @@ export const api = {
   scanNow: (force) => postJSON('/scan' + (force ? '?force=1' : '')),
   settings: () => getJSON('/settings'),
   saveSettings: (s) => putJSON('/settings', s),
+  scanPreview: (s) => postJSON('/settings/scan-preview', s),
   containers: () => getJSON('/containers'),
   monitor: () => getJSON('/monitor'),
   saveContainerTargets: (targets) => putJSON('/containers/targets', { targets }),

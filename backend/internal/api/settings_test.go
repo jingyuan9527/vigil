@@ -148,6 +148,116 @@ func TestDisableDefaultWatchAlreadyDisabled(t *testing.T) {
 	}
 }
 
+// newSettingsServer 构造一个带管理员会话的设置接口测试服务。
+func newSettingsServer(t *testing.T) (*httptest.Server, string) {
+	t.Helper()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	live := config.NewLiveSettings(3600, false, "", true)
+	sc := scanner.New(&config.Config{}, st, nil, registry.NewClient(false), live)
+	router := NewRouter("./static", st, sc, registry.NewClient(false), live, []byte("test-secret"))
+	srv := httptest.NewServer(router)
+	t.Cleanup(srv.Close)
+	return srv, setupToken(t, srv.URL)
+}
+
+// TestSettingsCronMode 覆盖 cron 模式的保存与校验：
+// 合法表达式落库并可回读；非法表达式拒绝；非 cron 模式下 scan_cron 不参与校验。
+func TestSettingsCronMode(t *testing.T) {
+	srv, tok := newSettingsServer(t)
+
+	put := func(body string) (int, string) {
+		req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/settings", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("PUT /api/settings: %v", err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+
+	valid := `{"scan_interval":3600,"scan_mode":"cron","scan_daily_time":"03:30","scan_cron":"0 9 * * 1,3,5","registry_insecure":false,"registry_mirror":"","disable_default_watch":true,"auto_update_cleanup":false}`
+	code, body := put(valid)
+	if code != http.StatusOK {
+		t.Fatalf("valid cron save status = %d body=%s", code, body)
+	}
+	var got config.Settings
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatalf("unmarshal settings: %v", err)
+	}
+	if got.ScanMode != config.ScanModeCron || got.ScanCron != "0 9 * * 1,3,5" {
+		t.Errorf("cron settings not persisted: %+v", got)
+	}
+
+	invalid := []string{
+		`{"scan_mode":"cron","scan_cron":"0 9 * *"}`,
+		`{"scan_mode":"cron","scan_cron":"@daily"}`,
+		`{"scan_mode":"cron","scan_cron":""}`,
+		`{"scan_mode":"cron","scan_cron":"99 9 * * *"}`,
+	}
+	for _, body := range invalid {
+		if code, resp := put(body); code != http.StatusBadRequest {
+			t.Errorf("invalid cron %s status = %d body=%s, want 400", body, code, resp)
+		}
+	}
+
+	// 间隔模式下残留的非法 scan_cron 不应阻塞保存（旧数据/切换模式场景）
+	if code, resp := put(`{"scan_interval":1800,"scan_mode":"interval","scan_cron":"bogus"}`); code != http.StatusOK {
+		t.Errorf("interval save with stale cron status = %d body=%s", code, resp)
+	}
+}
+
+// TestScanPreviewEndpoint 预览接口始终返回 200，用 valid/error 表达表达式是否可用。
+func TestScanPreviewEndpoint(t *testing.T) {
+	srv, tok := newSettingsServer(t)
+
+	post := func(body string) (int, config.ScanPreview) {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/settings/scan-preview", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("POST scan-preview: %v", err)
+		}
+		defer resp.Body.Close()
+		var p config.ScanPreview
+		if err := json.NewDecoder(resp.Body).Decode(&p); err != nil {
+			t.Fatalf("decode preview: %v", err)
+		}
+		return resp.StatusCode, p
+	}
+
+	code, p := post(`{"scan_mode":"interval","scan_interval":3600}`)
+	if code != http.StatusOK || !p.Valid || len(p.NextRuns) != 3 || p.Timezone == "" {
+		t.Fatalf("interval preview wrong: code=%d %+v", code, p)
+	}
+
+	code, p = post(`{"scan_mode":"cron","scan_cron":"0 9 * * 1"}`)
+	if code != http.StatusOK || !p.Valid || p.Expression != "0 9 * * 1" || len(p.NextRuns) != 3 {
+		t.Fatalf("cron preview wrong: code=%d %+v", code, p)
+	}
+
+	code, p = post(`{"scan_mode":"cron","scan_cron":"0 9 * *"}`)
+	if code != http.StatusOK || p.Valid || p.Error == "" {
+		t.Fatalf("invalid cron preview should be valid=false: code=%d %+v", code, p)
+	}
+
+	code, p = post(`{"scan_mode":"daily","scan_daily_time":"03:30"}`)
+	if code != http.StatusOK || !p.Valid || p.Expression != "30 3 * * *" {
+		t.Fatalf("daily preview wrong: code=%d %+v", code, p)
+	}
+
+	code, p = post(`{"scan_mode":"interval","scan_interval":0}`)
+	if code != http.StatusOK || !p.Valid || !p.Disabled || len(p.NextRuns) != 0 {
+		t.Fatalf("disabled interval preview wrong: code=%d %+v", code, p)
+	}
+}
+
 // seedImages 写入演示行与对照行（docker 本地 / 手动带本地摘要）。
 func seedImages(t *testing.T, st *store.Store) {
 	t.Helper()

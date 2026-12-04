@@ -76,6 +76,7 @@ func NewRouterWithDeps(staticDir string, st *store.Store, sc *scanner.Scanner, r
 	mux.HandleFunc("/api/scan", a.scan)
 	mux.HandleFunc("/api/scans", a.scans)
 	mux.HandleFunc("/api/settings", a.handleSettings)
+	mux.HandleFunc("/api/settings/scan-preview", a.handleScanPreview)
 	mux.HandleFunc("/api/containers", a.handleContainers)
 	mux.HandleFunc("/api/containers/", a.handleContainerAction)
 	mux.HandleFunc("/api/monitor", a.handleMonitor)
@@ -501,14 +502,21 @@ func (a *api) handleSettings(w http.ResponseWriter, r *http.Request) {
 		if body.ScanMode == "" {
 			body.ScanMode = config.ScanModeInterval
 		}
-		if body.ScanMode != config.ScanModeInterval && body.ScanMode != config.ScanModeDaily {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "scan_mode 仅支持 interval / daily"})
+		if body.ScanMode != config.ScanModeInterval && body.ScanMode != config.ScanModeDaily && body.ScanMode != config.ScanModeCron {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "scan_mode 仅支持 interval / daily / cron"})
 			return
 		}
 		body.ScanDailyTime = strings.TrimSpace(body.ScanDailyTime)
 		if body.ScanMode == config.ScanModeDaily {
 			if _, _, ok := config.ParseDailyTime(body.ScanDailyTime); !ok {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "scan_daily_time 格式应为 HH:MM（如 03:30）"})
+				return
+			}
+		}
+		body.ScanCron = strings.TrimSpace(body.ScanCron)
+		if body.ScanMode == config.ScanModeCron {
+			if _, err := config.ParseScanCron(body.ScanCron); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
 		}
@@ -554,6 +562,29 @@ func (a *api) handleSettings(w http.ResponseWriter, r *http.Request) {
 	default:
 		methodNotAllowed(w)
 	}
+}
+
+// handleScanPreview 按请求体中的调度配置计算未来运行时间，供设置页即时预览。
+// 表达式非法时同样返回 200 + valid=false：页面要边输入边提示原因，
+// 而不是让浏览器控制台刷出一片 4xx。
+func (a *api) handleScanPreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	var body config.Settings
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid body"})
+		return
+	}
+	if body.ScanMode == "" {
+		body.ScanMode = config.ScanModeInterval
+	}
+	// 与 PUT 保持一致：启用间隔模式时小于下限的配置会被抬到 ScanMinSeconds
+	if body.ScanInterval > 0 && body.ScanInterval < config.ScanMinSeconds {
+		body.ScanInterval = config.ScanMinSeconds
+	}
+	writeJSON(w, http.StatusOK, config.PreviewScanPlan(body, time.Now(), 3))
 }
 
 func (a *api) scans(w http.ResponseWriter, r *http.Request) {

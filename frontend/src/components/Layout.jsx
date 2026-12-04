@@ -9,8 +9,8 @@ import Drawer from './Drawer'
 
 const nav = [
   { to: '/', label: '仪表盘', icon: GridIcon, end: true },
-  { to: '/images', label: '镜像', icon: ImagesIcon },
   { to: '/containers', label: '容器', icon: ContainerIcon },
+  { to: '/images', label: '镜像', icon: ImagesIcon },
   { to: '/notifications', label: '通知', icon: BellIcon },
   { to: '/settings', label: '设置', icon: GearIcon },
 ]

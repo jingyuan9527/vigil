@@ -12,7 +12,8 @@ import usePageSize from '../hooks/usePageSize'
 import Icon from '../components/Icon'
 import { BTN_DANGER_TEXT, BTN_SOLID, ICON_BTN } from '../components/ui'
 
-const PAGE_ROW_HEIGHT = 46
+// 单行含标题与标签两行，实测桌面端 57px；估小会让列表把页面撑出滚动条。
+const PAGE_ROW_HEIGHT = 57
 
 // 分组定义：高优先级在前，互不混排（需求：按优先级分级呈现）。
 const GROUPS = [

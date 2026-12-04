@@ -59,8 +59,9 @@ func TestNextDailyRun(t *testing.T) {
 func TestSettingsMapRoundTrip(t *testing.T) {
 	in := Settings{
 		ScanInterval:        86400,
-		ScanMode:            ScanModeDaily,
+		ScanMode:            ScanModeCron,
 		ScanDailyTime:       "03:30",
+		ScanCron:            "30 3 * * 1,3,5",
 		RegistryInsecure:    true,
 		RegistryMirror:      "mirror.example.com",
 		DisableDefaultWatch: true,
