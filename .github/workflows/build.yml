@@ -140,3 +140,19 @@ jobs:
 
       - name: Inspect image
         run: docker buildx imagetools inspect ${{ env.IMAGE }}:${{ steps.meta.outputs.version }}
+
+  # GitHub Release：v* tag 构建全绿后创建 Release，发布说明由 GitHub 按上次发布以来的提交自动生成。
+  # 含连字符的预发布 tag（如 v1.9.0-beta.8）标记为 prerelease，不占用 latest release。
+  # 注意：ghcr 镜像 tag 由 docker/metadata-action 输出，不带 v 前缀（如 1.9.0），与 Release 名（v1.9.0）不同。
+  release:
+    needs: [merge]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref, '-') }}
