@@ -382,6 +382,40 @@ func TestContainerUpdateActionAcceptsRunningContainer(t *testing.T) {
 	}
 }
 
+func TestContainerUpdateActionAcceptsForcePull(t *testing.T) {
+	a, _, stub, up := newUpdateAPI(t)
+	stub.setContainers(runningContainer("abcdef012345", "nginx"))
+
+	// 非布尔值必须被拒绝，避免把 "yes"/"1" 之类静默当成 true。
+	bad := doContainerAction(a, http.MethodPost, "/api/containers/nginx/update", `{"force_pull":"yes"}`)
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("force_pull=yes status=%d body=%s, want 400", bad.Code, bad.Body.String())
+	}
+
+	rr := doContainerAction(a, http.MethodPost, "/api/containers/nginx/update", `{"image":"nginx:latest","force_pull":true}`)
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("status=%d body=%s, want 202", rr.Code, rr.Body.String())
+	}
+	var body struct {
+		Image     string `json:"image"`
+		ForcePull bool   `json:"force_pull"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Image != "nginx:latest" || !body.ForcePull {
+		t.Fatalf("body=%+v, want image + force_pull", body)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for up.IsRunning() {
+		if time.Now().After(deadline) {
+			t.Fatal("manual update never released the single-flight lock")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func TestContainerUpdateActionValidatesImageRef(t *testing.T) {
 	a, _, stub, _ := newUpdateAPI(t)
 	stub.setContainers(runningContainer("abcdef012345", "nginx"))

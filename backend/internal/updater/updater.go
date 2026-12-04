@@ -130,7 +130,7 @@ func (u *Updater) Run(ctx context.Context) bool {
 			log.Printf("container target %q no longer exists, skipping", t.Name)
 			continue
 		}
-		_ = u.updateOne(ctx, c, "")
+		_ = u.updateOne(ctx, c, "", false)
 	}
 
 	return true
@@ -262,6 +262,16 @@ func (u *Updater) UpdateOne(ctx context.Context, name string) bool {
 // UpdateOneWithImage 同 UpdateOne，但允许指定目标镜像引用（如 nginx:1.27）。
 // imageRef 为空时沿用容器当前引用，行为与自动更新一致。
 func (u *Updater) UpdateOneWithImage(ctx context.Context, name, imageRef string) bool {
+	return u.updateOneWithImage(ctx, name, imageRef, false)
+}
+
+// UpdateOneWithImageForce 同 UpdateOneWithImage；force=true 时跳过「本地已是最新」
+// 与「拉取后镜像未变化」两道短路，无条件拉取并重建（同步执行，供测试使用）。
+func (u *Updater) UpdateOneWithImageForce(ctx context.Context, name, imageRef string, force bool) bool {
+	return u.updateOneWithImage(ctx, name, imageRef, force)
+}
+
+func (u *Updater) updateOneWithImage(ctx context.Context, name, imageRef string, force bool) bool {
 	if u.docker == nil || u.store == nil {
 		return false
 	}
@@ -270,7 +280,7 @@ func (u *Updater) UpdateOneWithImage(ctx context.Context, name, imageRef string)
 	}
 	defer u.running.Store(false)
 	u.ReapStale()
-	return u.runByName(ctx, name, imageRef)
+	return u.runByName(ctx, name, imageRef, force)
 }
 
 // StartOne 先抢占单飞锁，再异步执行手动更新；返回 false 表示已有任务在跑。
@@ -281,6 +291,16 @@ func (u *Updater) StartOne(ctx context.Context, name string) bool {
 
 // StartOneWithImage 同 StartOne，但可指定目标镜像引用；用于「更新到指定 tag」。
 func (u *Updater) StartOneWithImage(ctx context.Context, name, imageRef string) bool {
+	return u.startOneWithImage(ctx, name, imageRef, false)
+}
+
+// StartOneWithImageForce 同 StartOneWithImage，force=true 时强制拉取并重建：
+// 即使本地摘要已与远端一致、即使拉取后镜像未变化，也照常走完 pull + rebuild。
+func (u *Updater) StartOneWithImageForce(ctx context.Context, name, imageRef string, force bool) bool {
+	return u.startOneWithImage(ctx, name, imageRef, force)
+}
+
+func (u *Updater) startOneWithImage(ctx context.Context, name, imageRef string, force bool) bool {
 	if u.docker == nil || u.store == nil {
 		return false
 	}
@@ -295,12 +315,12 @@ func (u *Updater) StartOneWithImage(ctx context.Context, name, imageRef string) 
 			}
 		}()
 		u.ReapStale()
-		u.runByName(ctx, name, imageRef)
+		u.runByName(ctx, name, imageRef, force)
 	}()
 	return true
 }
 
-func (u *Updater) runByName(ctx context.Context, name, imageRef string) bool {
+func (u *Updater) runByName(ctx context.Context, name, imageRef string, force bool) bool {
 	defer u.trimHistory()
 	containers, err := u.docker.ListContainers(ctx, true)
 	if err != nil {
@@ -309,7 +329,7 @@ func (u *Updater) runByName(ctx context.Context, name, imageRef string) bool {
 	}
 	for _, c := range containers {
 		if c.Name == name {
-			_ = u.updateOne(ctx, c, imageRef)
+			_ = u.updateOne(ctx, c, imageRef, force)
 			return true
 		}
 	}
@@ -320,8 +340,10 @@ func (u *Updater) runByName(ctx context.Context, name, imageRef string) bool {
 // updateOne 完成一个容器的「检查 → 拉取 → 重建」流程。
 // imageRefOverride 非空表示用户显式指定了目标引用：跳过远端摘要比对，
 // 直接以该引用拉取并重建，重建后容器的镜像引用即为该值。
+// force 为真时忽略一切「无变化」判定（本地摘要已是最新、拉取后镜像未变），
+// 无条件拉取并重建，用于怀疑本地镜像损坏或需要强制刷新的场景。
 // 返回错误仅用于日志/测试；Run 会继续处理后续容器。
-func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imageRefOverride string) error {
+func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imageRefOverride string, force bool) error {
 	if !u.CanManage() {
 		log.Printf("skip container %q: self container id undetected", c.Name)
 		return nil
@@ -400,11 +422,11 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imag
 		local = &docker.ImageInspect{}
 	}
 	localDigest, localSet := digestInfo(local.RepoDigests)
-	if !pinned && localSet[normalizeDigest(remote)] {
+	if !force && !pinned && localSet[normalizeDigest(remote)] {
 		return nil
 	}
 
-	log.Printf("container %q image %s is stale (local=%q remote=%q)", c.Name, imageRef, localDigest, remote)
+	log.Printf("container %q image %s is stale (local=%q remote=%q, force=%v)", c.Name, imageRef, localDigest, remote, force)
 	updateID, err := u.store.CreateContainerUpdate(&models.ContainerUpdate{
 		ContainerName: c.Name,
 		ImageRef:      imageRef,
@@ -436,7 +458,11 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imag
 	if newImageID == "" {
 		newImageID = c.ImageID
 	}
-	if newImageID == "" || newImageID == insp.Image {
+	if newImageID == "" {
+		newImageID = insp.Image
+	}
+	// 强制模式下即使镜像没变也继续重建：用户显式要求跳过「无变化」判定。
+	if !force && (newImageID == "" || newImageID == insp.Image) {
 		_ = u.store.FinishContainerUpdate(updateID, models.ContainerUpdateSkipped, "镜像未变化", newDigest, newImageID)
 		return nil
 	}
@@ -475,7 +501,10 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imag
 	}
 
 	_ = u.store.FinishContainerUpdate(updateID, models.ContainerUpdateSuccess, "", newDigest, newImageID)
-	u.cleanupOldImage(ctx, imageRef, insp.Image)
+	if newImageID != insp.Image {
+		// 强制重建时新旧镜像相同，此时不能清理：新容器仍在使用它。
+		u.cleanupOldImage(ctx, imageRef, insp.Image)
+	}
 	u.dispatcher.Fanout(notification.ContainerUpdatedMessage(c.Name, imageRef, localDigest, newDigest),
 		"container-update", c.Name)
 	log.Printf("container %q updated: image=%s old=%s new=%s", c.Name, imageRef, insp.Image, newImageID)

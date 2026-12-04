@@ -139,6 +139,7 @@ export default function Containers() {
   const [saving, setSaving] = useState(false)
   const [updateTarget, setUpdateTarget] = useState(null) // 正在确认「立即更新」的容器
   const [updateMode, setUpdateMode] = useState('tag') // tag：只改标签；ref：完整镜像引用
+  const [forcePull, setForcePull] = useState(false) // 忽略本地已有镜像，强制重新拉取并重建
   const [tagInput, setTagInput] = useState('')
   const [refInput, setRefInput] = useState('')
   const [pending, setPending] = useState(null) // { name, since }
@@ -309,6 +310,7 @@ export default function Containers() {
     setUpdateMode('tag')
     setTagInput(tag)
     setRefInput(c.image || '')
+    setForcePull(false)
   }
 
   const targetRef = buildTargetRef(updateTarget, updateMode, tagInput, refInput)
@@ -320,8 +322,8 @@ export default function Containers() {
     setUpdateTarget(null)
     setPending({ name: c.name, since: Date.now() })
     try {
-      await api.updateContainer(c.name, targetRef)
-      toast('info', `${c.name} 已开始更新到 ${targetRef}，完成后会在本页显示结果`)
+      await api.updateContainer(c.name, targetRef, forcePull)
+      toast('info', `${c.name} 已开始${forcePull ? '强制' : ''}更新到 ${targetRef}，完成后会在本页显示结果`)
       await load(false)
     } catch (e) {
       console.error('start container update failed', e)
@@ -668,6 +670,21 @@ export default function Containers() {
               {updateMode === 'tag' ? '标签只能包含字母、数字、点、下划线与短横线' : '请填写合法的镜像引用'}
             </p>
           )}
+
+          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-zinc-200 bg-zinc-50/60 px-2.5 py-2 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800/40 dark:hover:bg-zinc-800/70">
+            <input
+              type="checkbox"
+              checked={forcePull}
+              onChange={(e) => setForcePull(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 dark:border-zinc-600"
+            />
+            <span className="min-w-0">
+              <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">强制拉取镜像</span>
+              <span className="mt-0.5 block text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                忽略服务器已存在的镜像，重新拉取一次；镜像未变化时仍会重建容器。
+              </span>
+            </span>
+          </label>
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <button

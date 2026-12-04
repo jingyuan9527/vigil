@@ -468,6 +468,27 @@ func TestUpdateSkipsWhenPulledImageIsUnchanged(t *testing.T) {
 	}
 }
 
+func TestForceUpdateRebuildsWhenImageUnchanged(t *testing.T) {
+	s := newBranchStub(t)
+	s.pulledImageID = branchOldImageID
+	s.pulledDigests = []string{"nginx@sha256:old"}
+	u, st := s.updater(t, false)
+
+	if !u.UpdateOneWithImageForce(context.Background(), "nginx", "nginx:latest", true) {
+		t.Fatal("UpdateOneWithImageForce returned false")
+	}
+	if s.pullCalls.Load() != 1 {
+		t.Fatalf("force update did not pull: pull=%d", s.pullCalls.Load())
+	}
+	if s.createCalls.Load() != 1 {
+		t.Fatalf("force update kept the same image but did not rebuild: create=%d", s.createCalls.Load())
+	}
+	list, _ := st.ListContainerUpdates(10)
+	if len(list) != 1 || list[0].Status != models.ContainerUpdateSuccess {
+		t.Fatalf("history=%+v, want single success record", list)
+	}
+}
+
 func TestRebuildFailureStages(t *testing.T) {
 	cases := []struct {
 		name           string

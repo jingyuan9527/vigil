@@ -240,8 +240,9 @@ func (a *api) handleContainerUpdate(w http.ResponseWriter, r *http.Request, name
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "已有更新或扫描在进行中"})
 		return
 	}
-	// 请求体可选：{"image":"nginx:1.27"} 指定目标引用；缺省沿用容器当前引用。
-	imageRef, ok := decodeUpdateImage(w, r)
+	// 请求体可选：{"image":"nginx:1.27","force_pull":true}。
+	// image 指定目标引用；force_pull 强制跳过「已是最新」判定，重新拉取并重建。
+	imageRef, forcePull, ok := decodeUpdateRequest(w, r)
 	if !ok {
 		return
 	}
@@ -265,7 +266,7 @@ func (a *api) handleContainerUpdate(w http.ResponseWriter, r *http.Request, name
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "容器未运行，无法更新"})
 			return
 		}
-		if !a.updater.StartOneWithImage(context.Background(), name, imageRef) {
+		if !a.updater.StartOneWithImageForce(context.Background(), name, imageRef, forcePull) {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "已有更新或扫描在进行中"})
 			return
 		}
@@ -273,35 +274,39 @@ func (a *api) handleContainerUpdate(w http.ResponseWriter, r *http.Request, name
 		if imageRef != "" {
 			resp["image"] = imageRef
 		}
+		if forcePull {
+			resp["force_pull"] = true
+		}
 		writeJSON(w, http.StatusAccepted, resp)
 		return
 	}
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "容器不存在"})
 }
 
-// decodeUpdateImage 解析可选的目标镜像引用。返回 ok=false 时已写好错误响应。
-// 空请求体视为「沿用当前引用」，保持旧客户端兼容。
-func decodeUpdateImage(w http.ResponseWriter, r *http.Request) (string, bool) {
+// decodeUpdateRequest 解析可选的目标镜像引用与强制拉取开关。
+// 空请求体视为「沿用当前引用、不强制」，保持旧客户端兼容。
+func decodeUpdateRequest(w http.ResponseWriter, r *http.Request) (string, bool, bool) {
 	if r.Body == nil {
-		return "", true
+		return "", false, true
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var body struct {
-		Image string `json:"image"`
+		Image     string `json:"image"`
+		ForcePull bool   `json:"force_pull"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请求体格式不正确"})
-		return "", false
+		return "", false, false
 	}
 	imageRef := strings.TrimSpace(body.Image)
 	if imageRef == "" {
-		return "", true
+		return "", body.ForcePull, true
 	}
 	if !validImageRef(imageRef) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "镜像引用不合法，示例 nginx:1.27"})
-		return "", false
+		return "", false, false
 	}
-	return imageRef, true
+	return imageRef, body.ForcePull, true
 }
 
 func validImageRef(ref string) bool {
