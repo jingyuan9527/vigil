@@ -10,7 +10,35 @@ import Switch from '../components/Switch'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { useToast } from '../components/Toast'
 import usePageSize from '../hooks/usePageSize'
-import { BTN_SECONDARY, BTN_SOLID, DENSE_ROW, FIELD_BASE, ICON_BTN, INPUT_CLS } from '../components/ui'
+import { BTN_SECONDARY, BTN_SOLID, DENSE_ROW, FIELD_BASE, ICON_BTN, INPUT_CLS, STATUS_ORDER } from '../components/ui'
+
+// --- 列表排序 ---------------------------------------------------------------
+// 默认「智能」：需要动作的排前面（有更新 → 未知 → 已是最新 → 缺失），
+// 已忽略的镜像用户明确不关心，整组沉到最底。同组内按名称自然序，保证翻页稳定。
+const SORT_OPTIONS = [
+  { key: 'smart', label: '智能（有更新优先）' },
+  { key: 'name', label: '名称 A→Z' },
+  { key: 'updated', label: '最近更新' },
+]
+const SORT_STORAGE_KEY = 'vigil-container-sort'
+const DEFAULT_SORT = 'smart'
+
+const nameAsc = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })
+
+// 已忽略的镜像状态是冻结的，仍可能停在「有更新」，沉底以免长期占头部。
+const sortRank = (c) => (c.image_info?.ignored ? 9 : STATUS_ORDER[c.image_info?.status] ?? 9)
+
+// 没有更新记录的容器排在最后，而不是当成 1970 年。
+function updatedAt(c) {
+  const t = c.last_update?.started_at ? Date.parse(c.last_update.started_at) : NaN
+  return Number.isFinite(t) ? t : 0
+}
+
+function compareContainers(a, b, sortBy) {
+  if (sortBy === 'name') return nameAsc(a, b)
+  if (sortBy === 'updated') return updatedAt(b) - updatedAt(a) || nameAsc(a, b)
+  return sortRank(a) - sortRank(b) || nameAsc(a, b)
+}
 
 const STATE_LABELS = {
   running: '运行中',
@@ -99,6 +127,14 @@ export default function Containers() {
   const [draft, setDraft] = useState({})
   const [saved, setSaved] = useState({})
   const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SORT_STORAGE_KEY)
+      return SORT_OPTIONS.some((o) => o.key === saved) ? saved : DEFAULT_SORT
+    } catch {
+      return DEFAULT_SORT
+    }
+  })
   const [page, setPage] = useState(1)
   const [saving, setSaving] = useState(false)
   const [updateTarget, setUpdateTarget] = useState(null) // 正在确认「立即更新」的容器
@@ -171,9 +207,20 @@ export default function Containers() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     const list = data?.containers || []
-    if (!q) return list
-    return list.filter((c) => c.name.toLowerCase().includes(q) || (c.image || '').toLowerCase().includes(q))
-  }, [data, search])
+    const matched = !q ? list : list.filter((c) => c.name.toLowerCase().includes(q) || (c.image || '').toLowerCase().includes(q))
+    return [...matched].sort((a, b) => compareContainers(a, b, sortBy))
+  }, [data, search, sortBy])
+
+  // 换排序方式时回到第一页，否则停在旧页码上会像「数据丢了」。
+  const changeSort = (v) => {
+    setSortBy(v)
+    setPage(1)
+    try {
+      localStorage.setItem(SORT_STORAGE_KEY, v)
+    } catch {
+      // 隐私模式下写入失败不影响本次会话
+    }
+  }
 
   // 分页只切视图，不改 draft：翻页不会丢掉未保存的容器配置。
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
@@ -334,6 +381,21 @@ export default function Containers() {
                   <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">无法识别 Vigil 自身容器，自动更新已禁用（仅保留通知）。</p>
                 )}
               </div>
+
+              {/* 排序：默认智能（有更新优先），选择结果记在本地 */}
+              <label className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                排序
+                <select
+                  value={sortBy}
+                  onChange={(e) => changeSort(e.target.value)}
+                  aria-label="容器排序方式"
+                  className="rounded-md border border-zinc-200 bg-white px-1.5 py-1 text-xs text-zinc-700 outline-none focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                >
+                  {SORT_OPTIONS.map((o) => (
+                    <option key={o.key} value={o.key}>{o.label}</option>
+                  ))}
+                </select>
+              </label>
             </div>
 
             {/* 批量操作：全选当前页 + 批量模式，只在有可选容器时出现 */}
