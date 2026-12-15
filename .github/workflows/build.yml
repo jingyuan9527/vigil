@@ -79,8 +79,9 @@ jobs:
             type=raw,value=edge,enable={{is_default_branch}}
             type=ref,event=pr
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+            # 预发布（v1.9.1-beta.1）只产出完整版本标签：1/1.9 代表稳定线，不能被 beta 永久顶掉。
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref, '-') }}
+            type=semver,pattern={{major}},enable=${{ !contains(github.ref, '-') }}
             type=sha
 
       - name: Build and push by digest
@@ -128,8 +129,9 @@ jobs:
             type=raw,value=edge,enable={{is_default_branch}}
             type=ref,event=pr
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+            # 与 build job 一致：预发布 tag 不动 1 与 1.9 这类稳定线别名。
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref, '-') }}
+            type=semver,pattern={{major}},enable=${{ !contains(github.ref, '-') }}
             type=sha
 
       - name: Create manifest list and push
