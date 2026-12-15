@@ -46,17 +46,20 @@ type ContainerInspect struct {
 }
 
 // ContainerState 只保留健康检查与存活判断所需字段。
+// RestartCount/StartedAt 用于识别「起来后又被 restart policy 拉起」的崩溃循环。
 type ContainerState struct {
-	Status     string           `json:"Status"`
-	Running    bool             `json:"Running"`
-	Paused     bool             `json:"Paused"`
-	Restarting bool             `json:"Restarting"`
-	OOMKilled  bool             `json:"OOMKilled"`
-	Dead       bool             `json:"Dead"`
-	Pid        int              `json:"Pid"`
-	ExitCode   int              `json:"ExitCode"`
-	Error      string           `json:"Error"`
-	Health     *ContainerHealth `json:"Health"`
+	Status       string           `json:"Status"`
+	Running      bool             `json:"Running"`
+	Paused       bool             `json:"Paused"`
+	Restarting   bool             `json:"Restarting"`
+	OOMKilled    bool             `json:"OOMKilled"`
+	Dead         bool             `json:"Dead"`
+	Pid          int              `json:"Pid"`
+	ExitCode     int              `json:"ExitCode"`
+	Error        string           `json:"Error"`
+	RestartCount int              `json:"RestartCount"`
+	StartedAt    string           `json:"StartedAt"`
+	Health       *ContainerHealth `json:"Health"`
 }
 
 // ContainerHealth 是 Docker healthcheck 的当前状态。
@@ -103,7 +106,8 @@ type NetworkEndpoint struct {
 	DNSNames            []string            `json:"DNSNames"`
 }
 
-// EndpointIPAMConfig 是静态 IP 配置；非空地址意味着重建后可能冲突，更新器会跳过。
+// EndpointIPAMConfig 是用户显式固定的地址（静态 IP）。
+// 重建时必须先 disconnect 释放地址再绑同一地址，见 updater.detachContainerNetworks。
 type EndpointIPAMConfig struct {
 	IPv4Address  string   `json:"IPv4Address,omitempty"`
 	IPv6Address  string   `json:"IPv6Address,omitempty"`
@@ -353,48 +357,117 @@ func (c *Client) RemoveImage(ctx context.Context, id string, force bool) error {
 	return readAPIError(resp)
 }
 
-// WaitContainerHealthy 等待容器进入 healthy（或运行稳定）。
-// 有 healthcheck：healthy 成功、unhealthy 失败；无 healthcheck：启动后观察 2 秒仍 running 即成功。
+// 无 healthcheck 时只能靠「没有崩溃重启」判断启动成功：配了 restart: always
+// 的容器崩掉会被 daemon 立刻拉起，只看 Running 会把崩溃循环当成成功，
+// 随后删掉备份容器、旧镜像再也回不去。因此观察 10 秒并要求 RestartCount
+// 与 StartedAt 都不变（1Panel 的 waitContainerStable 用同样的判据）。
+var (
+	containerStartStabilization = 10 * time.Second
+	containerStartPollInterval  = time.Second
+	containerHealthPollInterval = 2 * time.Second
+)
+
+// WaitContainerHealthy 等待容器进入 healthy（或启动稳定）。
+// 有 healthcheck：healthy 成功、unhealthy 失败、期间重启过也算失败；
+// 无 healthcheck：启动后观察 10 秒，全程 running 且没有重启过才算成功。
 // 内部上限 5 分钟，调用方 context 更短时以调用方为准。
 func (c *Client) WaitContainerHealthy(ctx context.Context, id string) error {
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	// 无 healthcheck 的容器没有明确的就绪信号，观察一个短窗口确认没有立刻退出。
-	const settledCheckDelay = 2 * time.Second
-	sawNoHealth := false
+	first, err := c.InspectContainer(waitCtx, id)
+	if err != nil {
+		return err
+	}
+	if first.State.Health == nil {
+		return c.waitContainerStable(waitCtx, id, first.State)
+	}
 
+	baseline := first.State
 	for {
-		insp, err := c.InspectContainer(waitCtx, id)
+		if err := exitedStateError(id, baseline); err != nil {
+			return err
+		}
+		if err := restartedStateError(id, baseline, first.State); err != nil {
+			return err
+		}
+		switch first.State.Health.Status {
+		case "healthy":
+			return nil
+		case "unhealthy":
+			return fmt.Errorf("container %s healthcheck unhealthy", id)
+		}
+
+		if err := sleepCtx(waitCtx, containerHealthPollInterval); err != nil {
+			return fmt.Errorf("wait container %s healthy: %w", id, err)
+		}
+		if first, err = c.InspectContainer(waitCtx, id); err != nil {
+			return err
+		}
+	}
+}
+
+// waitContainerStable 在固定窗口内反复确认容器仍然 running 且没有重启过。
+// 窗口结束时的最后一次检查结果才是结论，避免「刚好在两次轮询之间崩掉」。
+func (c *Client) waitContainerStable(ctx context.Context, id string, baseline ContainerState) error {
+	deadline := time.Now().Add(containerStartStabilization)
+	for {
+		insp, err := c.InspectContainer(ctx, id)
 		if err != nil {
 			return err
 		}
-		if insp.State.Health != nil {
-			switch insp.State.Health.Status {
-			case "healthy":
-				return nil
-			case "unhealthy":
-				return fmt.Errorf("container %s healthcheck unhealthy", id)
-			}
-		} else if insp.State.Running {
-			if sawNoHealth {
-				return nil
-			}
-			sawNoHealth = true
+		if err := exitedStateError(id, insp.State); err != nil {
+			return err
 		}
+		if err := restartedStateError(id, baseline, insp.State); err != nil {
+			return err
+		}
+		if !time.Now().Before(deadline) {
+			return nil
+		}
+		if err := sleepCtx(ctx, containerStartPollInterval); err != nil {
+			return fmt.Errorf("wait container %s stable: %w", id, err)
+		}
+	}
+}
 
-		switch insp.State.Status {
-		case "exited", "dead":
-			return fmt.Errorf("container %s exited before becoming healthy (exit code %d)", id, insp.State.ExitCode)
+// exitedStateError 报告容器已经退出/正在重启/OOM 被杀。
+func exitedStateError(id string, st ContainerState) error {
+	if st.OOMKilled && !st.Running {
+		return fmt.Errorf("container %s was killed by the OOM killer (exit code %d)", id, st.ExitCode)
+	}
+	if st.Restarting {
+		return fmt.Errorf("container %s is restarting after exit code %d", id, st.ExitCode)
+	}
+	if st.Dead || !st.Running {
+		if st.Error != "" {
+			return fmt.Errorf("container %s exited before becoming healthy (exit code %d): %s", id, st.ExitCode, st.Error)
 		}
+		return fmt.Errorf("container %s exited before becoming healthy (exit code %d)", id, st.ExitCode)
+	}
+	return nil
+}
 
-		timer := time.NewTimer(settledCheckDelay)
-		select {
-		case <-waitCtx.Done():
-			timer.Stop()
-			return fmt.Errorf("wait container %s healthy: %w", id, waitCtx.Err())
-		case <-timer.C:
-		}
+// restartedStateError 报告启动期间被 restart policy 拉起过。
+func restartedStateError(id string, baseline, cur ContainerState) error {
+	if cur.RestartCount != baseline.RestartCount {
+		return fmt.Errorf("container %s restarted during startup (restart count %d → %d, last exit code %d)",
+			id, baseline.RestartCount, cur.RestartCount, cur.ExitCode)
+	}
+	if baseline.StartedAt != "" && cur.StartedAt != "" && cur.StartedAt != baseline.StartedAt {
+		return fmt.Errorf("container %s restarted during startup (start time changed)", id)
+	}
+	return nil
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }
 

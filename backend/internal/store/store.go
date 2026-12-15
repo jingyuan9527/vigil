@@ -146,6 +146,11 @@ func migrate(db *sql.DB) error {
 	);
 	CREATE INDEX IF NOT EXISTS idx_container_updates_name_id
 		ON container_updates(container_name, id DESC);
+	CREATE TABLE IF NOT EXISTS container_network_stash (
+		container_name TEXT PRIMARY KEY,
+		payload        TEXT NOT NULL,
+		created_at     TEXT NOT NULL
+	);
 	CREATE INDEX IF NOT EXISTS idx_img_ref ON images(reference);
 	CREATE INDEX IF NOT EXISTS idx_ver_img ON image_versions(image_id);
 	CREATE INDEX IF NOT EXISTS idx_notif_read ON notifications(read);

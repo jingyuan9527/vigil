@@ -171,12 +171,16 @@ func TestUpdaterSuccessRebuildsAndCleansUp(t *testing.T) {
 		t.Fatalf("create calls=%d", f.createCalls.Load())
 	}
 	body, _ := f.createBody.Load().(string)
-	for _, want := range []string{`"com.docker.compose.image":"sha256:new"`, `"Source":"data"`, `"Target":"/data"`, `"EndpointsConfig"`} {
+	for _, want := range []string{
+		`"com.docker.compose.image":"sha256:new"`, `"Source":"data"`, `"Target":"/data"`, `"EndpointsConfig"`,
+		// 所有权标记：按名补偿删除前靠它证明容器是本次重建创建的。
+		`"io.vigil.upgrade.original-id":"` + testContainerID + `"`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("create body missing %s: %s", want, body)
 		}
 	}
-	if strings.Contains(body, testContainerID[:12]) {
+	if strings.Contains(body, `"Hostname":"`+testContainerID[:12]+`"`) {
 		t.Errorf("create body still contains old hostname: %s", body)
 	}
 	if strings.Contains(body, "ContainerIDFile") {

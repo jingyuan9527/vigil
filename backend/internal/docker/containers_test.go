@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -211,11 +212,12 @@ func TestWaitContainerHealthy(t *testing.T) {
 }
 
 func TestWaitContainerHealthyNoHealthcheck(t *testing.T) {
+	shrinkStartStabilization(t)
 	var calls atomic.Int32
 	mux := http.NewServeMux()
 	mux.HandleFunc("/containers/h2/json", func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		_, _ = io.WriteString(w, `{"Id":"h2","Name":"/h2","State":{"Status":"running","Running":true},"Config":{},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`)
+		_, _ = io.WriteString(w, `{"Id":"h2","Name":"/h2","State":{"Status":"running","Running":true,"StartedAt":"2026-01-01T00:00:00Z"},"Config":{},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`)
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -225,8 +227,70 @@ func TestWaitContainerHealthyNoHealthcheck(t *testing.T) {
 		t.Fatalf("WaitContainerHealthy: %v", err)
 	}
 	if calls.Load() < 2 {
-		t.Fatalf("expected settle re-check, got %d", calls.Load())
+		t.Fatalf("expected a stabilization window with multiple polls, got %d", calls.Load())
 	}
+}
+
+// 无 healthcheck + restart: always：容器崩掉会被 daemon 立刻拉起，
+// 只看 Running 会把崩溃循环当成成功，然后删掉还能回滚的备份容器。
+func TestWaitContainerHealthyRejectsRestartLoop(t *testing.T) {
+	shrinkStartStabilization(t)
+	var calls atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/containers/loop/json", func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		restarts := 0
+		if n >= 2 {
+			restarts = 1
+		}
+		_, _ = io.WriteString(w, `{"Id":"loop","Name":"/loop","State":{"Status":"running","Running":true,`+
+			`"RestartCount":`+strconv.Itoa(restarts)+`,"StartedAt":"2026-01-01T00:00:0`+strconv.Itoa(restarts)+`Z"},`+
+			`"Config":{},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClientForTest(srv.URL, srv.Client())
+
+	err := c.WaitContainerHealthy(context.Background(), "loop")
+	if err == nil || !strings.Contains(err.Error(), "restarted") {
+		t.Fatalf("error=%v, want a restart-loop failure", err)
+	}
+}
+
+// 有 healthcheck 时也要识别重启：重启后立刻 healthy 说明新镜像不稳定。
+func TestWaitContainerHealthyRejectsRestartWithHealthcheck(t *testing.T) {
+	var calls atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/containers/hloop2/json", func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			_, _ = io.WriteString(w, `{"Id":"hloop2","Name":"/hloop2","State":{"Status":"running","Running":true,`+
+				`"RestartCount":0,"StartedAt":"2026-01-01T00:00:00Z","Health":{"Status":"starting"}},`+
+				`"Config":{},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"Id":"hloop2","Name":"/hloop2","State":{"Status":"running","Running":true,`+
+			`"RestartCount":1,"StartedAt":"2026-01-01T00:00:05Z","Health":{"Status":"healthy"}},`+
+			`"Config":{},"HostConfig":{},"NetworkSettings":{"Networks":{}}}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClientForTest(srv.URL, srv.Client())
+
+	if err := c.WaitContainerHealthy(context.Background(), "hloop2"); err == nil || !strings.Contains(err.Error(), "restarted") {
+		t.Fatalf("error=%v, want a restart-loop failure", err)
+	}
+}
+
+// shrinkStartStabilization 把稳定窗口缩到毫秒级，避免测试真的等 10 秒。
+func shrinkStartStabilization(t *testing.T) {
+	t.Helper()
+	prevWindow, prevPoll := containerStartStabilization, containerStartPollInterval
+	containerStartStabilization = 150 * time.Millisecond
+	containerStartPollInterval = 20 * time.Millisecond
+	t.Cleanup(func() {
+		containerStartStabilization = prevWindow
+		containerStartPollInterval = prevPoll
+	})
 }
 
 func TestIdempotentRemovalsAndAPIError(t *testing.T) {

@@ -338,7 +338,9 @@ func TestRollbackRemovesOrphanContainerCreatedBeforeFailure(t *testing.T) {
 			{"Id": oldID, "Names": []string{"/nginx-vigil-old-1"}, "Image": "nginx:latest",
 				"ImageID": "sha256:old", "State": "exited", "Status": "Exited"},
 			{"Id": orphanID, "Names": []string{"/nginx"}, "Image": "nginx:latest",
-				"ImageID": "sha256:new", "State": "created", "Status": "Created"},
+				"ImageID": "sha256:new", "State": "created", "Status": "Created",
+				// 只有带「本次重建」标记的占名容器才允许被删除。
+				"Labels": map[string]string{"io.vigil.upgrade.original-id": oldID}},
 		})
 	})
 	mux.HandleFunc("/containers/"+oldID+"/json", func(w http.ResponseWriter, r *http.Request) {

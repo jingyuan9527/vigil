@@ -33,6 +33,7 @@ type dockerStub struct {
 	mu          sync.Mutex
 	pingStatus  int
 	containers  []map[string]any
+	inspect     map[string]map[string]any
 	blockList   chan struct{}
 	releaseOnce sync.Once
 	listCalls   atomic.Int32
@@ -75,7 +76,30 @@ func (d *dockerStub) mux() *http.ServeMux {
 		}
 		_ = json.NewEncoder(w).Encode(list)
 	})
+	// /containers/{id}/json：更新前的同步安全预检用。未登记的容器返回 404，
+	// 让预检 fail-open（保持旧行为：预检失败不阻止更新）。
+	mux.HandleFunc("/containers/", func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers/"), "/json")
+		d.mu.Lock()
+		body, ok := d.inspect[id]
+		d.mu.Unlock()
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(body)
+	})
 	return mux
+}
+
+// setInspect 登记 /containers/{id}/json 的返回内容。
+func (d *dockerStub) setInspect(id string, body map[string]any) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.inspect == nil {
+		d.inspect = map[string]map[string]any{}
+	}
+	d.inspect[id] = body
 }
 
 func (d *dockerStub) setPingStatus(status int) {
@@ -373,6 +397,73 @@ func TestContainerUpdateActionAcceptsRunningContainer(t *testing.T) {
 	}
 
 	// 后台更新会继续走 Docker（假服务未实现 inspect），最终必须释放单飞锁
+	deadline := time.Now().Add(5 * time.Second)
+	for up.IsRunning() {
+		if time.Now().After(deadline) {
+			t.Fatal("manual update never released the single-flight lock")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestContainerUpdateActionRejectsUnsafeContainerBeforeStarting(t *testing.T) {
+	a, st, stub, up := newUpdateAPI(t)
+	const id = "abcdef012345"
+	stub.setContainers(runningContainer(id, "nginx"))
+	stub.setInspect(id, map[string]any{
+		"Id":         id,
+		"Name":       "/nginx",
+		"Image":      "sha256:old",
+		"Config":     map[string]any{"Image": "nginx:latest", "Hostname": "nginx"},
+		"HostConfig": map[string]any{"NetworkMode": "bridge", "AutoRemove": true},
+		"NetworkSettings": map[string]any{"Networks": map[string]any{
+			"bridge": map[string]any{"IPAddress": "172.17.0.2"},
+		}},
+	})
+
+	rr := doContainerAction(a, http.MethodPost, "/api/containers/nginx/update", "")
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("status=%d body=%s, want 409", rr.Code, rr.Body.String())
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !strings.Contains(body["error"], "AutoRemove") {
+		t.Errorf("error=%q, want a readable AutoRemove reason", body["error"])
+	}
+	if body["reason"] == "" {
+		t.Errorf("reason code is empty, want the raw skip reason")
+	}
+	if up.IsRunning() {
+		t.Error("rejected update must not start a background task")
+	}
+	if list, _ := st.ListContainerUpdates(10); len(list) != 0 {
+		t.Fatalf("rejected update left history: %+v", list)
+	}
+}
+
+// 静态 IP 不再被拒绝：预检必须放行，交给 updater 断网重绑。
+func TestContainerUpdateActionAcceptsStaticIPContainer(t *testing.T) {
+	a, _, stub, up := newUpdateAPI(t)
+	const id = "abcdef012345"
+	stub.setContainers(runningContainer(id, "danmu-api"))
+	stub.setInspect(id, map[string]any{
+		"Id":         id,
+		"Name":       "/danmu-api",
+		"Image":      "sha256:old",
+		"Config":     map[string]any{"Image": "logvar/danmu-api:latest", "Hostname": "danmu-api"},
+		"HostConfig": map[string]any{"NetworkMode": "danmu_default", "AutoRemove": false},
+		"NetworkSettings": map[string]any{"Networks": map[string]any{
+			"danmu_default": map[string]any{"IPAMConfig": map[string]any{"IPv4Address": "192.168.160.2"}},
+		}},
+	})
+
+	rr := doContainerAction(a, http.MethodPost, "/api/containers/danmu-api/update", "")
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("status=%d body=%s, want 202", rr.Code, rr.Body.String())
+	}
+
 	deadline := time.Now().Add(5 * time.Second)
 	for up.IsRunning() {
 		if time.Now().After(deadline) {

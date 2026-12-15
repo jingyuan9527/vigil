@@ -20,7 +20,13 @@ func RedactError(err error) string {
 	if err == nil {
 		return ""
 	}
-	s := secretQueryPattern.ReplaceAllString(err.Error(), "$1=<redacted>")
+	return RedactText(err.Error())
+}
+
+// RedactText 对任意文本抹掉同样的凭据片段。
+// 容器启动日志也会被写进更新记录，那里同样可能出现带 token 的 URL。
+func RedactText(s string) string {
+	s = secretQueryPattern.ReplaceAllString(s, "$1=<redacted>")
 	return telegramBotPattern.ReplaceAllString(s, "/bot<redacted>")
 }
 

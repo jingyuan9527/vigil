@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"vigil/internal/config"
 	"vigil/internal/docker"
@@ -44,6 +45,7 @@ type branchStub struct {
 	newHealth   string // 空字符串表示没有 healthcheck
 	newStatus   string
 	newExitCode int
+	newLogs     string // /containers/<newID>/logs 返回的最后几行（原始文本，不带帧头）
 
 	// 镜像
 	localInspectStatus int      // 首次 InspectImage(imageRef) 的状态码，0 表示 200
@@ -68,8 +70,14 @@ type branchStub struct {
 	startOldStatus   int
 
 	// 目标与自身识别
-	targets []models.ContainerTarget
-	selfID  string
+	targets      []models.ContainerTarget
+	selfID       string
+	listOverride []map[string]any
+
+	// 网络（静态 IP 重建）
+	disconnectStatus    int
+	connectStatus       int
+	staticConnectStatus int // 只对带 IPAMConfig 的 connect 生效，模拟地址被占用
 
 	// 观测点
 	imageInspectCalls atomic.Int32
@@ -86,6 +94,11 @@ type branchStub struct {
 	removeNewForce    atomic.Value
 	removeBackupCalls atomic.Int32
 	removeImageCalls  atomic.Int32
+	disconnectCalls   atomic.Int32
+	connectCalls      atomic.Int32
+	staticConnectSeen atomic.Bool
+	lastDisconnect    atomic.Value
+	lastConnect       atomic.Value
 }
 
 func newBranchStub(t *testing.T) *branchStub {
@@ -124,6 +137,10 @@ func (s *branchStub) mux() *http.ServeMux {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/containers/json", func(w http.ResponseWriter, r *http.Request) {
+		if s.listOverride != nil {
+			_ = json.NewEncoder(w).Encode(s.listOverride)
+			return
+		}
 		if s.listEmpty {
 			_ = json.NewEncoder(w).Encode([]map[string]any{})
 			return
@@ -247,11 +264,58 @@ func (s *branchStub) mux() *http.ServeMux {
 		s.removeNewForce.Store(r.URL.Query().Get("force"))
 		w.WriteHeader(http.StatusNoContent)
 	})
+	// 真实 daemon 返回「8 字节帧头 + 内容」的多路复用流。
+	mux.HandleFunc("/containers/"+branchNewID+"/logs", func(w http.ResponseWriter, r *http.Request) {
+		if s.newLogs == "" {
+			_, _ = io.WriteString(w, `{"message":"no logs"}`)
+			return
+		}
+		payload := []byte(s.newLogs)
+		header := []byte{1, 0, 0, 0, 0, 0, 0, byte(len(payload))}
+		_, _ = w.Write(append(header, payload...))
+	})
 	mux.HandleFunc("/containers/"+branchContainerID, func(w http.ResponseWriter, r *http.Request) {
 		s.removeBackupCalls.Add(1)
 		w.WriteHeader(http.StatusNoContent)
 	})
+	// 静态 IP 重建：disconnect 释放地址 → create 重新绑定 → 失败时 connect 还原。
+	mux.HandleFunc("/networks/", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/disconnect"):
+			s.disconnectCalls.Add(1)
+			s.lastDisconnect.Store(string(b))
+			s.writeStatus(w, s.disconnectStatus)
+		case strings.HasSuffix(r.URL.Path, "/connect"):
+			s.connectCalls.Add(1)
+			s.lastConnect.Store(string(b))
+			if strings.Contains(string(b), "IPAMConfig") {
+				s.staticConnectSeen.Store(true)
+				if s.staticConnectStatus != 0 {
+					s.writeStatus(w, s.staticConnectStatus)
+					return
+				}
+			}
+			s.writeStatus(w, s.connectStatus)
+		default:
+			http.NotFound(w, r)
+		}
+	})
 	return mux
+}
+
+// staticIPStub 模拟生产中的 danmu-api：compose 自定义网络 + 固定 IPv4。
+func staticIPStub(t *testing.T) *branchStub {
+	t.Helper()
+	s := newBranchStub(t)
+	s.hostCfg["NetworkMode"] = "danmu_default"
+	s.networks["danmu_default"] = map[string]any{
+		"IPAMConfig": map[string]any{"IPv4Address": "192.168.160.2"},
+		"IPAddress":  "192.168.160.2",
+		"MacAddress": "02:42:c0:a8:a0:02",
+		"Aliases":    []string{"danmu-api", branchContainerID[:12]},
+	}
+	return s
 }
 
 // updater 启动假服务并返回配置好的 Updater 与 store。
@@ -300,23 +364,18 @@ func (s *branchStub) updater(t *testing.T, cleanup bool) (*Updater, *store.Store
 
 func TestUpdateSkipConditions(t *testing.T) {
 	cases := []struct {
-		name   string
-		mutate func(*branchStub)
+		name     string
+		mutate   func(*branchStub)
+		wantSkip string // 期望留痕的原因片段；空表示不应产生记录
 	}{
-		{"container is not running", func(s *branchStub) { s.state = "exited" }},
-		{"AutoRemove would break rollback", func(s *branchStub) { s.hostCfg["AutoRemove"] = true }},
+		{"container is not running", func(s *branchStub) { s.state = "exited" }, "未运行"},
+		{"AutoRemove would break rollback", func(s *branchStub) { s.hostCfg["AutoRemove"] = true }, "AutoRemove"},
 		{"network namespace joined from another container", func(s *branchStub) {
 			s.hostCfg["NetworkMode"] = "container:5f1c0d"
-		}},
-		{"pid namespace joined from a service", func(s *branchStub) { s.hostCfg["PidMode"] = "service:web" }},
-		{"static IPv4 address", func(s *branchStub) {
-			s.networks["bridge"] = map[string]any{"IPAMConfig": map[string]any{"IPv4Address": "172.17.0.9"}}
-		}},
-		{"static link-local address", func(s *branchStub) {
-			s.networks["bridge"] = map[string]any{"IPAMConfig": map[string]any{"LinkLocalIPs": []string{"fe80::1"}}}
-		}},
-		{"image reference is digest pinned", func(s *branchStub) { s.config["Image"] = "nginx@sha256:abc123" }},
-		{"container is vigil itself", func(s *branchStub) { s.selfID = branchContainerID[:12] }},
+		}, "命名空间"},
+		{"pid namespace joined from a service", func(s *branchStub) { s.hostCfg["PidMode"] = "service:web" }, "命名空间"},
+		{"image reference is digest pinned", func(s *branchStub) { s.config["Image"] = "nginx@sha256:abc123" }, "digest"},
+		{"container is vigil itself", func(s *branchStub) { s.selfID = branchContainerID[:12] }, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -331,10 +390,262 @@ func TestUpdateSkipConditions(t *testing.T) {
 				t.Fatalf("skipped container was touched: pull=%d stop=%d create=%d",
 					s.pullCalls.Load(), s.stopCalls.Load(), s.createCalls.Load())
 			}
-			if list, err := st.ListContainerUpdates(10); err != nil || len(list) != 0 {
-				t.Fatalf("skipped container left history: %+v err=%v", list, err)
+			list, err := st.ListContainerUpdates(10)
+			if err != nil {
+				t.Fatalf("list history: %v", err)
+			}
+			if tc.wantSkip == "" {
+				if len(list) != 0 {
+					t.Fatalf("skipped container left history: %+v", list)
+				}
+				return
+			}
+			// 跳过必须留痕：页面要能说明「为什么不更新」，而不是只有日志。
+			if len(list) != 1 || list[0].Status != models.ContainerUpdateSkipped {
+				t.Fatalf("history=%+v, want single skipped record", list)
+			}
+			if !strings.Contains(list[0].Error, tc.wantSkip) {
+				t.Fatalf("error=%q, want substring %q", list[0].Error, tc.wantSkip)
 			}
 		})
+	}
+}
+
+func TestSkipRecordIsDeduplicatedPerDay(t *testing.T) {
+	s := newBranchStub(t)
+	s.hostCfg["AutoRemove"] = true
+	u, st := s.updater(t, false)
+
+	u.Run(context.Background())
+	u.Run(context.Background())
+
+	list, err := st.ListContainerUpdates(10)
+	if err != nil {
+		t.Fatalf("list history: %v", err)
+	}
+	if len(list) != 1 || list[0].Status != models.ContainerUpdateSkipped {
+		t.Fatalf("history=%+v, want one deduplicated skip record", list)
+	}
+}
+
+// 静态 IP 容器必须能更新：断开旧容器释放地址 → 新容器绑同一地址 → 成功路径不留快照。
+func TestRebuildKeepsStaticIP(t *testing.T) {
+	s := staticIPStub(t)
+	u, st := s.updater(t, false)
+
+	if !u.Run(context.Background()) {
+		t.Fatal("Run returned false")
+	}
+	if got := s.disconnectCalls.Load(); got != 1 {
+		t.Fatalf("disconnect calls=%d, want 1", got)
+	}
+	if got := s.connectCalls.Load(); got != 0 {
+		t.Fatalf("connect calls=%d, want 0 on the success path", got)
+	}
+	disc, _ := s.lastDisconnect.Load().(string)
+	if !strings.Contains(disc, branchContainerID) || !strings.Contains(disc, "true") {
+		t.Fatalf("disconnect body=%q, want container id and force", disc)
+	}
+	body, _ := s.createBody.Load().(string)
+	if !strings.Contains(body, `"IPv4Address":"192.168.160.2"`) {
+		t.Fatalf("create body lost the static IP: %s", body)
+	}
+	if !strings.Contains(body, `"MacAddress":"02:42:c0:a8:a0:02"`) {
+		t.Errorf("create body lost the endpoint MAC: %s", body)
+	}
+	if !strings.Contains(body, `"io.vigil.upgrade.original-id":"`+branchContainerID+`"`) {
+		t.Errorf("create body lost the ownership label: %s", body)
+	}
+	list, _ := st.ListContainerUpdates(10)
+	if len(list) != 1 || list[0].Status != models.ContainerUpdateSuccess {
+		t.Fatalf("history=%+v", list)
+	}
+	if _, ok, _ := st.LoadNetworkStash("nginx"); ok {
+		t.Fatal("success path must clear the network stash")
+	}
+}
+
+// 重建失败时旧容器必须拿回原静态 IP，而不是变成「起来了但没网络」。
+func TestStaticIPRebuildRollbackReconnects(t *testing.T) {
+	s := staticIPStub(t)
+	s.newHealth = "unhealthy"
+	u, st := s.updater(t, false)
+
+	u.Run(context.Background())
+
+	if got := s.disconnectCalls.Load(); got != 1 {
+		t.Fatalf("disconnect calls=%d, want 1", got)
+	}
+	if got := s.connectCalls.Load(); got != 1 {
+		t.Fatalf("connect calls=%d, want 1", got)
+	}
+	conn, _ := s.lastConnect.Load().(string)
+	if !strings.Contains(conn, "192.168.160.2") {
+		t.Fatalf("reconnect body=%q, want the original static IP", conn)
+	}
+	if !s.renameBack.Load() || s.startOldCalls.Load() == 0 {
+		t.Error("old container was not renamed back and restarted")
+	}
+	list, _ := st.ListContainerUpdates(10)
+	if len(list) != 1 || list[0].Status != models.ContainerUpdateRolledBack {
+		t.Fatalf("history=%+v", list)
+	}
+	if _, ok, _ := st.LoadNetworkStash("nginx"); ok {
+		t.Fatal("rollback must clear the network stash")
+	}
+}
+
+// 静态地址被其它容器抢占时退回动态 IP，并在记录里说明降级原因。
+func TestStaticIPRollbackFallsBackToDynamicIP(t *testing.T) {
+	s := staticIPStub(t)
+	s.newHealth = "unhealthy"
+	s.staticConnectStatus = http.StatusConflict
+	u, st := s.updater(t, false)
+
+	u.Run(context.Background())
+
+	if got := s.connectCalls.Load(); got != 2 {
+		t.Fatalf("connect calls=%d, want 2 (static retry + dynamic fallback)", got)
+	}
+	conn, _ := s.lastConnect.Load().(string)
+	if strings.Contains(conn, "IPAMConfig") {
+		t.Fatalf("fallback connect body=%q, want no static IP", conn)
+	}
+	list, _ := st.ListContainerUpdates(10)
+	if len(list) != 1 {
+		t.Fatalf("history=%+v", list)
+	}
+	if !strings.Contains(list[0].Error, "静态 IP") || !strings.Contains(list[0].Error, "动态 IP") {
+		t.Fatalf("error=%q, want a降级 explanation", list[0].Error)
+	}
+}
+
+// 进程在 disconnect 与 reconnect 之间退出：启动对账必须把备份容器接回原地址。
+func TestReconcileRestoresStaticIPBackup(t *testing.T) {
+	s := newBranchStub(t)
+	backup := "nginx-vigil-old-1700000000000000000"
+	s.listOverride = []map[string]any{{
+		"Id": branchContainerID, "Names": []string{"/" + backup}, "Image": "nginx:latest",
+		"ImageID": branchOldImageID, "State": "exited", "Status": "Exited (0)",
+	}}
+	u, st := s.updater(t, false)
+	if _, err := st.CreateContainerUpdate(&models.ContainerUpdate{
+		ContainerName: "nginx", Status: models.ContainerUpdateRunning, StartedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("seed update record: %v", err)
+	}
+	if err := st.SaveNetworkStash("nginx",
+		`[{"network":"danmu_default","ipv4":"192.168.160.2","mac_address":"02:42:c0:a8:a0:02"}]`); err != nil {
+		t.Fatalf("seed network stash: %v", err)
+	}
+
+	u.ReconcileOrphans(context.Background())
+
+	if got := s.connectCalls.Load(); got != 1 {
+		t.Fatalf("connect calls=%d, want 1", got)
+	}
+	conn, _ := s.lastConnect.Load().(string)
+	if !strings.Contains(conn, "192.168.160.2") {
+		t.Fatalf("reconnect body=%q, want the original static IP", conn)
+	}
+	if !s.renameBack.Load() {
+		t.Error("backup container was not renamed back")
+	}
+	if s.startOldCalls.Load() == 0 {
+		t.Error("restored container was not started")
+	}
+	list, _ := st.ListContainerUpdates(10)
+	if len(list) != 1 || list[0].Status != models.ContainerUpdateRolledBack {
+		t.Fatalf("history=%+v", list)
+	}
+	if _, ok, _ := st.LoadNetworkStash("nginx"); ok {
+		t.Fatal("reconcile must clear the network stash after restoring")
+	}
+}
+
+// 断开的不是「静态 IP 端点」而是全部非默认网络：地址冲突也可能来自小地址池、
+// macvlan/ipvlan 驱动或端点 DriverOpts，回滚时按快照全部接回。
+func TestRebuildDetachesAllCustomNetworks(t *testing.T) {
+	s := staticIPStub(t)
+	s.networks["metrics_net"] = map[string]any{
+		"IPAddress": "10.9.0.7",
+		"Aliases":   []string{"metrics"},
+	}
+	s.newHealth = "unhealthy"
+	u, _ := s.updater(t, false)
+
+	u.Run(context.Background())
+
+	if got := s.disconnectCalls.Load(); got != 2 {
+		t.Fatalf("disconnect calls=%d, want 2 (static + dynamic custom network)", got)
+	}
+	if got := s.connectCalls.Load(); got != 2 {
+		t.Fatalf("connect calls=%d, want 2", got)
+	}
+	if !s.staticConnectSeen.Load() {
+		t.Error("static endpoint was not reconnected with its IPAM config")
+	}
+	conn, _ := s.lastConnect.Load().(string)
+	if strings.Contains(conn, "IPAMConfig") {
+		t.Errorf("dynamic endpoint must not be reconnected with a static IP: %q", conn)
+	}
+	if !strings.Contains(conn, "metrics") {
+		t.Errorf("dynamic endpoint lost its aliases: %q", conn)
+	}
+}
+
+// 启动失败必须把新容器最后几行日志写进记录：只有「start: exit status 1」用户无从下手。
+func TestRebuildRecordsStartupLogsOnFailure(t *testing.T) {
+	s := newBranchStub(t)
+	s.startStatus = http.StatusInternalServerError
+	s.newLogs = "panic: missing DATABASE_URL\n"
+	u, st := s.updater(t, false)
+
+	u.Run(context.Background())
+
+	list, _ := st.ListContainerUpdates(10)
+	if len(list) != 1 {
+		t.Fatalf("history=%+v", list)
+	}
+	if list[0].Status != models.ContainerUpdateRolledBack {
+		t.Fatalf("status=%q, want rolled-back", list[0].Status)
+	}
+	if !strings.Contains(list[0].Error, "panic: missing DATABASE_URL") {
+		t.Fatalf("error=%q, want the container startup logs", list[0].Error)
+	}
+	if !strings.Contains(list[0].Error, "start") {
+		t.Errorf("error=%q, want the failing stage", list[0].Error)
+	}
+}
+
+// 占名容器没有本次升级标记（可能是人手创建的）：对账必须放弃恢复而不是删掉它。
+func TestReconcileRefusesUnownedContainer(t *testing.T) {
+	s := newBranchStub(t)
+	backup := "nginx-vigil-old-1700000000000000000"
+	s.listOverride = []map[string]any{
+		{"Id": branchContainerID, "Names": []string{"/" + backup}, "Image": "nginx:latest",
+			"ImageID": branchOldImageID, "State": "exited", "Status": "Exited (0)"},
+		{"Id": "intruder-id", "Names": []string{"/nginx"}, "Image": "nginx:latest",
+			"ImageID": branchNewImageID, "State": "created", "Status": "Created"},
+	}
+	u, st := s.updater(t, false)
+	if _, err := st.CreateContainerUpdate(&models.ContainerUpdate{
+		ContainerName: "nginx", Status: models.ContainerUpdateRunning, StartedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("seed update record: %v", err)
+	}
+
+	u.ReconcileOrphans(context.Background())
+
+	if s.renameBack.Load() {
+		t.Error("reconcile renamed the backup over a container it does not own")
+	}
+	if got := s.connectCalls.Load(); got != 0 {
+		t.Errorf("connect calls=%d, want 0 (stash must be left for manual recovery)", got)
+	}
+	list, _ := st.ListContainerUpdates(10)
+	if len(list) != 1 || list[0].Status != models.ContainerUpdateRunning {
+		t.Fatalf("history=%+v, want the interrupted row left for the next start", list)
 	}
 }
 
@@ -380,8 +691,9 @@ func TestRunIgnoresNotifyTargetsAndVanishedContainers(t *testing.T) {
 			t.Fatalf("container was touched without registry: pull=%d stop=%d",
 				s.pullCalls.Load(), s.stopCalls.Load())
 		}
-		if list, _ := st.ListContainerUpdates(10); len(list) != 0 {
-			t.Fatalf("missing registry should not record history: %+v", list)
+		list, _ := st.ListContainerUpdates(10)
+		if len(list) != 1 || list[0].Status != models.ContainerUpdateSkipped {
+			t.Fatalf("missing registry should record a skip: %+v", list)
 		}
 	})
 }
@@ -687,7 +999,7 @@ func TestTruncateAndBackupNameAreBounded(t *testing.T) {
 	if got := truncate("abc", 10); got != "abc" {
 		t.Errorf("truncate short string=%q", got)
 	}
-	long := strings.Repeat("错", 600)
+	long := strings.Repeat("错", maxErrorRunes+100)
 	got := truncate(long, maxErrorRunes)
 	if runes := []rune(got); len(runes) != maxErrorRunes+1 || runes[maxErrorRunes] != '…' {
 		t.Fatalf("truncate kept %d runes, want %d + ellipsis", len(runes), maxErrorRunes)

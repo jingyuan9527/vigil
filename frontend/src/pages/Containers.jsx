@@ -242,7 +242,9 @@ export default function Containers() {
     )
     if (rec && rec.status !== 'running') {
       const tone = rec.status === 'success' ? 'success' : rec.status === 'skipped' ? 'info' : 'error'
-      toast(tone, `${pending.name} 更新${statusLabel(rec.status)}`)
+      // 跳过/失败必须带上原因：否则用户只看到「已跳过」，仍然不知道该怎么办。
+      const detail = rec.error ? `${pending.name} 更新${statusLabel(rec.status)}：${rec.error}` : `${pending.name} 更新${statusLabel(rec.status)}`
+      toast(tone, detail)
       setPending(null)
       return
     }
@@ -557,7 +559,7 @@ export default function Containers() {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">更新记录</h2>
-                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">最近 50 次容器更新；仅通知模式不会产生记录。</p>
+                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">最近 50 次容器更新；仅通知模式不会产生记录，命中安全跳过条件会记一条「已跳过」并给出原因。</p>
               </div>
               <span className="text-xs text-zinc-500 dark:text-zinc-400">{updates.length} 条</span>
             </div>
@@ -597,6 +599,10 @@ export default function Containers() {
             <ul className="mt-2 space-y-1 leading-relaxed">
               <li>· 自动更新会停止旧容器并用原配置重建，期间服务会短暂中断。</li>
               <li>· 新建、启动或健康检查失败时会删除新容器并恢复旧容器；仍失败会推送告警。</li>
+              <li>· 容器显式固定了静态 IP 时，会先断网释放地址再重建，成功/回滚后自动接回原地址；地址被抢占时回退动态 IP 并记录。</li>
+              <li>· 重建时只删除「由本次更新创建」的同名容器（带所有权标签），不会误删你手工创建的同名容器。</li>
+              <li>· 无健康检查的容器会多观察 10 秒，确认没有崩溃重启才算成功；失败时记录里会带上新容器最后几行日志。</li>
+              <li>· 设置 <code>AutoRemove=true</code> 或共享其它容器网络/进程/IPC 命名空间的容器无法安全重建，会跳过并记录原因。</li>
               <li>· 旧镜像清理默认关闭，可在<Link to="/settings" className="mx-1 text-blue-600 hover:underline dark:text-blue-400">设置</Link>中开启。</li>
               <li>· Docker socket 具备宿主机 root 等价权限，请仅在内网可信环境使用。</li>
             </ul>

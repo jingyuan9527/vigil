@@ -16,6 +16,7 @@ import (
 
 	"vigil/internal/docker"
 	"vigil/internal/models"
+	"vigil/internal/updater"
 )
 
 var containerNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
@@ -264,6 +265,17 @@ func (a *api) handleContainerUpdate(w http.ResponseWriter, r *http.Request, name
 		}
 		if c.State != "running" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "容器未运行，无法更新"})
+			return
+		}
+		// 同步预检：静态 IP / AutoRemove / 共享命名空间等无法安全重建的容器，
+		// 直接给出可读原因，而不是先回 202 再在后台静默跳过。
+		if reason, rerr := a.updater.SkipReason(ctx, c); rerr != nil {
+			log.Printf("api %s %s: precheck %q: %v", r.Method, r.URL.Path, name, rerr)
+		} else if reason != "" {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error":  "无法重建该容器：" + updater.SkipReasonText(reason),
+				"reason": reason,
+			})
 			return
 		}
 		if !a.updater.StartOneWithImageForce(context.Background(), name, imageRef, forcePull) {

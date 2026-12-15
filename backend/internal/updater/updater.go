@@ -23,11 +23,44 @@ const (
 	pullTimeout        = 20 * time.Minute
 	staleRunningAfter  = time.Minute
 	maxHistoryRetained = 500
-	maxErrorRunes      = 500
+	// 失败原因要放下「阶段 + 降级说明 + 最近日志片段 + 备份容器名」。
+	maxErrorRunes = 800
 	// 备份容器名 = 原名 + "-vigil-old-" + 纳秒时间戳；Docker 名称上限 128，
 	// 原名过长时截断会让启动对账还原出错误的名字，因此直接跳过这类容器。
 	maxBackupBaseLen = 90
 )
+
+// 内部跳过原因码。安全检查拒绝重建时用它写一条 skipped 历史，
+// 让页面能直接说明「为什么勾了自动更新却没有更新」，而不是只留在日志里。
+const (
+	skipNotRunning          = "not-running"
+	skipNameTooLong         = "name-too-long"
+	skipDigestPinned        = "digest-pinned"
+	skipRegistryUnavailable = "registry-unavailable"
+)
+
+// SkipReasonText 把内部跳过原因翻译成可直接展示的中文。
+func SkipReasonText(reason string) string {
+	switch reason {
+	case "":
+		return ""
+	case skipNotRunning:
+		return "容器未运行，自动更新只重建运行中的容器"
+	case skipNameTooLong:
+		return fmt.Sprintf("容器名超过 %d 个字符，无法生成备份名", maxBackupBaseLen)
+	case skipDigestPinned:
+		return "镜像引用固定到 digest，重建后无法跟踪新版本"
+	case skipRegistryUnavailable:
+		return "注册表客户端不可用"
+	}
+	switch {
+	case strings.HasPrefix(reason, "AutoRemove"):
+		return "容器设置了 AutoRemove=true，重建后无法回滚"
+	case strings.Contains(reason, "cannot be recreated safely"):
+		return "容器共享了其它容器的网络/进程/IPC 命名空间，重建后无法还原"
+	}
+	return reason
+}
 
 // Updater 执行容器级自动更新：只处理目标列表中 mode=auto 的容器。
 // 串行执行，单个容器失败只记录历史并继续，不阻断扫描。
@@ -199,14 +232,28 @@ func (u *Updater) ReconcileOrphans(ctx context.Context) {
 		target, exists := byName[original]
 		if exists && target.State == "running" {
 			log.Printf("reconcile orphans: %q is running; backup %q left for manual cleanup", original, backup.Name)
+			// 备份容器的静态 IP 仍处于断开状态；快照不再自动使用，但把内容打到日志里
+			// 便于人工按原地址重接（否则这份信息就此丢失）。
+			u.discardNetworkStash(original)
 			continue
 		}
 		if exists {
 			// 这是上一次更新创建但未能启动的新容器，占着原名，必须先移除。
+			// 只删带本次升级标记（label 指向备份容器 ID）的容器：名字可能是人手重
+			// 新创建的，删掉就是数据事故。
+			if !ownedByUpgrade(target.Labels, backup.ID) {
+				log.Printf("reconcile orphans: refuse to remove %q (%s): not created by this update; backup %q left for manual cleanup",
+					original, target.ID, backup.Name)
+				continue
+			}
 			if err := u.docker.RemoveContainer(ctx, target.ID, true); err != nil {
 				log.Printf("reconcile orphans: remove failed new container %q (%s): %v", original, target.ID, err)
 				continue
 			}
+		}
+		// 新容器（占着同一地址）已删除，按快照把旧容器接回原网络与地址。
+		if warning := u.restoreContainerNetworks(ctx, backup.ID, original); warning != "" {
+			log.Printf("reconcile orphans: %q %s", original, warning)
 		}
 		if err := u.docker.RenameContainer(ctx, backup.ID, original); err != nil {
 			log.Printf("reconcile orphans: rename %q to %q: %v", backup.Name, original, err)
@@ -345,11 +392,13 @@ func (u *Updater) runByName(ctx context.Context, name, imageRef string, force bo
 // 返回错误仅用于日志/测试；Run 会继续处理后续容器。
 func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imageRefOverride string, force bool) error {
 	if !u.CanManage() {
+		// 全局 fail-closed：手动更新入口已返回 503，这里只留日志，不写单容器记录。
 		log.Printf("skip container %q: self container id undetected", c.Name)
 		return nil
 	}
 	if c.State != "running" {
 		log.Printf("container %q is %s, auto-update only supports running containers", c.Name, c.State)
+		u.recordSkip(c, c.Image, skipNotRunning)
 		return nil
 	}
 	if u.IsSelf(c.ID) {
@@ -358,6 +407,7 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imag
 	}
 	if len(c.Name) > maxBackupBaseLen {
 		log.Printf("skip container %q: name too long to rename as update backup", c.Name)
+		u.recordSkip(c, c.Image, skipNameTooLong)
 		return nil
 	}
 
@@ -376,8 +426,9 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imag
 		log.Printf("decode container %q host config: %v", c.Name, err)
 		return err
 	}
-	if reason := unsafeContainerReason(c, insp, hostCfg); reason != "" {
+	if reason := unsafeContainerReason(hostCfg); reason != "" {
 		log.Printf("skip container %q: %s", c.Name, reason)
+		u.recordSkip(c, stringValue(cfg["Image"]), reason)
 		return nil
 	}
 
@@ -392,6 +443,7 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imag
 	}
 	if imageRef == "" || (!pinned && isDigestRef(imageRef)) {
 		log.Printf("skip container %q: image reference %q is empty or digest-pinned", c.Name, imageRef)
+		u.recordSkip(c, imageRef, skipDigestPinned)
 		return nil
 	}
 	// 指定引用时无需注册表：拉取的 tag 本身就是目标，摘要一致性由 Docker 保证。
@@ -400,6 +452,7 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imag
 		reg := u.reg.Load()
 		if reg == nil {
 			log.Printf("skip container %q: registry client unavailable", c.Name)
+			u.recordSkip(c, imageRef, skipRegistryUnavailable)
 			return nil
 		}
 		var err error
@@ -486,13 +539,19 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imag
 			}
 		}
 		errMsg := notification.RedactError(fmt.Errorf("%s: %w", outcome.stage, outcome.err))
+		if outcome.warning != "" {
+			errMsg += "；" + outcome.warning
+		}
+		if outcome.logs != "" {
+			errMsg += "；最近日志：" + outcome.logs
+		}
 		if outcome.rollbackAttempted && !outcome.rolledBack {
 			errMsg += "；回滚未完成，请人工检查旧容器"
 		}
 		if outcome.backup != "" {
 			errMsg += fmt.Sprintf("（备份容器: %s）", outcome.backup)
 		}
-		errMsg = truncate(errMsg, maxErrorRunes)
+		errMsg = truncate(notification.RedactText(errMsg), maxErrorRunes)
 		_ = u.store.FinishContainerUpdate(updateID, status, errMsg, newDigest, newImageID)
 		u.dispatcher.Fanout(
 			notification.ContainerUpdateFailedMessage(c.Name, imageRef, outcome.stage, errMsg, rollback),
@@ -509,6 +568,80 @@ func (u *Updater) updateOne(ctx context.Context, c docker.ContainerSummary, imag
 		"container-update", c.Name)
 	log.Printf("container %q updated: image=%s old=%s new=%s", c.Name, imageRef, insp.Image, newImageID)
 	return nil
+}
+
+// recordSkip 为「安全检查拒绝重建」写一条 skipped 历史，说明为什么没有更新。
+// 此前这些分支只写日志：用户勾了自动更新却什么都看不到，只能翻容器日志。
+// 同一容器当天同一原因只保留一条，避免每日扫描把历史表刷满。
+func (u *Updater) recordSkip(c docker.ContainerSummary, imageRef, reason string) {
+	if u.store == nil || reason == "" {
+		return
+	}
+	text := SkipReasonText(reason)
+	if u.skipRecordedToday(c.Name, text) {
+		return
+	}
+	id, err := u.store.CreateContainerUpdate(&models.ContainerUpdate{
+		ContainerName: c.Name,
+		ImageRef:      imageRef,
+		OldImageID:    c.ImageID,
+		Status:        models.ContainerUpdateRunning,
+		StartedAt:     time.Now().UTC(),
+	})
+	if err != nil {
+		log.Printf("create skip record for %q: %v", c.Name, err)
+		return
+	}
+	_ = u.store.FinishContainerUpdate(id, models.ContainerUpdateSkipped, text, "", "")
+}
+
+// skipRecordedToday 报告该容器今天是否已因同一原因被跳过，用于去重。
+func (u *Updater) skipRecordedToday(name, text string) bool {
+	latest, err := u.store.LatestContainerUpdateByName()
+	if err != nil {
+		return false
+	}
+	prev, ok := latest[name]
+	if !ok || prev.Status != models.ContainerUpdateSkipped || prev.Error != text {
+		return false
+	}
+	started := prev.StartedAt.UTC()
+	now := time.Now().UTC()
+	return started.Year() == now.Year() && started.YearDay() == now.YearDay()
+}
+
+// SkipReason 同步预检容器能否安全自动重建，返回内部原因码（空表示可以重建）。
+// 供 API 在返回 202 之前直接拒绝并给出可读原因，避免「点了更新却毫无反应」。
+func (u *Updater) SkipReason(ctx context.Context, c docker.ContainerSummary) (string, error) {
+	if u.docker == nil {
+		return "", nil
+	}
+	if len(c.Name) > maxBackupBaseLen {
+		return skipNameTooLong, nil
+	}
+	insp, err := u.docker.InspectContainer(ctx, c.ID)
+	if err != nil {
+		return "", err
+	}
+	cfg, err := decodeObject(insp.Config)
+	if err != nil {
+		return "", err
+	}
+	hostCfg, err := decodeObject(insp.HostConfig)
+	if err != nil {
+		return "", err
+	}
+	if reason := unsafeContainerReason(hostCfg); reason != "" {
+		return reason, nil
+	}
+	imageRef := stringValue(cfg["Image"])
+	if imageRef == "" {
+		imageRef = c.Image
+	}
+	if imageRef == "" || isDigestRef(imageRef) {
+		return skipDigestPinned, nil
+	}
+	return "", nil
 }
 
 // recordFailure 在尚未进入拉取阶段时记录一条失败历史（如 registry 不可达）。
@@ -566,7 +699,7 @@ func (u *Updater) cleanupOldImage(ctx context.Context, imageRef, oldImageID stri
 	}
 }
 
-func unsafeContainerReason(c docker.ContainerSummary, insp *docker.ContainerInspect, host map[string]any) string {
+func unsafeContainerReason(host map[string]any) string {
 	if boolValue(host["AutoRemove"]) {
 		return "AutoRemove=true cannot be rolled back safely"
 	}
@@ -576,22 +709,9 @@ func unsafeContainerReason(c docker.ContainerSummary, insp *docker.ContainerInsp
 			return key + "=" + v + " cannot be recreated safely"
 		}
 	}
-	if hasStaticIP(insp.NetworkSettings.Networks) {
-		return "static IP configuration cannot be recreated safely"
-	}
+	// 网络端点不在这里跳过：rebuild 会先把旧容器从所有非默认网络断开以释放地址，
+	// 再用同一端点配置重建，快照落库以支持崩溃恢复（见 detachContainerNetworks）。
 	return ""
-}
-
-func hasStaticIP(networks map[string]*docker.NetworkEndpoint) bool {
-	for _, ep := range networks {
-		if ep == nil || ep.IPAMConfig == nil {
-			continue
-		}
-		if ep.IPAMConfig.IPv4Address != "" || ep.IPAMConfig.IPv6Address != "" || len(ep.IPAMConfig.LinkLocalIPs) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 func isDigestRef(ref string) bool {
